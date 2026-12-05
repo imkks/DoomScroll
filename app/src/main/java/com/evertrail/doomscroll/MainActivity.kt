@@ -1,0 +1,220 @@
+package com.evertrail.doomscroll
+
+import android.Manifest
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.evertrail.doomscroll.detector.TargetApps
+import com.evertrail.doomscroll.ui.MainViewModel
+import dagger.hilt.android.AndroidEntryPoint
+
+@AndroidEntryPoint
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            MaterialTheme {
+                FunctionalShellScreen()
+            }
+        }
+    }
+}
+
+@Composable
+private fun FunctionalShellScreen(
+    viewModel: MainViewModel = hiltViewModel()
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val permissions by viewModel.permissions.collectAsStateWithLifecycle()
+    val todayCount by viewModel.todayCount.collectAsStateWithLifecycle()
+    val todaySplits by viewModel.todaySplits.collectAsStateWithLifecycle()
+    val blockingConfig by viewModel.blockingConfig.collectAsStateWithLifecycle()
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshPermissions()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val runtimePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        viewModel.refreshPermissions()
+    }
+
+    Scaffold { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "DoomScroll — Functional Shell (Phase 1)",
+                style = MaterialTheme.typography.titleLarge
+            )
+
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Today's Reels: $todayCount",
+                        style = MaterialTheme.typography.headlineMedium
+                    )
+                    if (todaySplits.isEmpty()) {
+                        Text("No reels recorded yet today.")
+                    } else {
+                        todaySplits.forEach { split ->
+                            Text("${split.displayName}: ${split.reelCount} (${split.viewDurationMs / 1000}s)")
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { viewModel.simulateReel(TargetApps.INSTAGRAM) }) {
+                            Text("+1 IG Reel")
+                        }
+                        OutlinedButton(onClick = { viewModel.simulateReel(TargetApps.YOUTUBE) }) {
+                            Text("+1 YT Short")
+                        }
+                    }
+                }
+            }
+
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("Blocking Enabled", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Limit: ${blockingConfig.reelsAllowedCount} reels / " +
+                                "${blockingConfig.reelsAllowedValidForMillis / 60_000}m",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Switch(
+                        checked = blockingConfig.isBlockEnabled,
+                        onCheckedChange = viewModel::toggleBlocking
+                    )
+                }
+            }
+
+            Text("Permissions", style = MaterialTheme.typography.titleMedium)
+
+            PermissionRow(
+                title = "Accessibility Service",
+                granted = permissions.accessibilityEnabled,
+                onAction = { context.startActivity(viewModel.permissionChecker.accessibilitySettingsIntent()) }
+            )
+            HorizontalDivider()
+            PermissionRow(
+                title = "Draw Over Other Apps",
+                granted = permissions.overlayGranted,
+                onAction = { context.startActivity(viewModel.permissionChecker.overlaySettingsIntent()) }
+            )
+            HorizontalDivider()
+            PermissionRow(
+                title = "Usage Access (Fallback)",
+                granted = permissions.usageStatsGranted,
+                onAction = { context.startActivity(viewModel.permissionChecker.usageStatsSettingsIntent()) }
+            )
+            HorizontalDivider()
+            PermissionRow(
+                title = "Notifications",
+                granted = permissions.notificationsGranted,
+                onAction = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        runtimePermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
+            )
+            HorizontalDivider()
+            PermissionRow(
+                title = "Ignore Battery Optimizations",
+                granted = permissions.batteryOptimizationIgnored,
+                onAction = { context.startActivity(viewModel.permissionChecker.batteryOptimizationIntent()) }
+            )
+            HorizontalDivider()
+            PermissionRow(
+                title = "Activity Recognition (Walk Gate)",
+                granted = permissions.activityRecognitionGranted,
+                onAction = {
+                    runtimePermissionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+                }
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun PermissionRow(
+    title: String,
+    granted: Boolean,
+    onAction: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                text = if (granted) "GRANTED" else "MISSING",
+                style = MaterialTheme.typography.labelSmall
+            )
+        }
+        OutlinedButton(onClick = onAction, enabled = !granted) {
+            Text(if (granted) "OK" else "Grant")
+        }
+    }
+}

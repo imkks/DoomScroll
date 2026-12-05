@@ -1,0 +1,40 @@
+package com.evertrail.doomscroll.core.data.prefs
+
+import android.content.Context
+import android.content.SharedPreferences
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class AppPreferences @Inject constructor(
+    @ApplicationContext context: Context
+) {
+    private val prefs: SharedPreferences =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    var counterHiddenUntilMs: Long
+        get() = prefs.getLong(KEY_COUNTER_HIDDEN_UNTIL, 0L)
+        set(value) = prefs.edit().putLong(KEY_COUNTER_HIDDEN_UNTIL, value).apply()
+
+    var dailyLimitGoal: Int
+        get() = prefs.getInt(KEY_DAILY_LIMIT_GOAL, DEFAULT_DAILY_GOAL)
+        set(value) = prefs.edit().putInt(KEY_DAILY_LIMIT_GOAL, value).apply()
+
+    var floatingBubbleEnabled: Boolean
+        get() = prefs.getBoolean(KEY_FLOATING_BUBBLE_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_FLOATING_BUBBLE_ENABLED, value).apply()
+
+    var fallbackCounterEnabled: Boolean
+        get() = prefs.getBoolean(KEY_FALLBACK_COUNTER_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_FALLBACK_COUNTER_ENABLED, value).apply()
+
+    companion object {
+        private const val PREFS_NAME = "doomscroll_prefs"
+        private const val KEY_COUNTER_HIDDEN_UNTIL = "counter_hidden_until"
+        private const val KEY_DAILY_LIMIT_GOAL = "daily_limit_goal"
+        private const val KEY_FLOATING_BUBBLE_ENABLED = "floating_bubble_enabled"
+        private const val KEY_FALLBACK_COUNTER_ENABLED = "fallback_counter_enabled"
+        private const val DEFAULT_DAILY_GOAL = 50
+    }
+}

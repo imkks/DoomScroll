@@ -1,0 +1,331 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "041bb47bcacf11b16cb7b11cbfcba072",
+    "entities": [
+      {
+        "tableName": "reels_events",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `appId` TEXT NOT NULL, `eventTimestamp` INTEGER NOT NULL, `viewDurationMillis` INTEGER NOT NULL, `hourlyCounted` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "appId",
+            "columnName": "appId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "eventTimestamp",
+            "columnName": "eventTimestamp",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "viewDurationMillis",
+            "columnName": "viewDurationMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hourlyCounted",
+            "columnName": "hourlyCounted",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_reels_events_eventTimestamp",
+            "unique": false,
+            "columnNames": [
+              "eventTimestamp"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_reels_events_eventTimestamp` ON `${TABLE_NAME}` (`eventTimestamp`)"
+          },
+          {
+            "name": "index_reels_events_appId_eventTimestamp",
+            "unique": false,
+            "columnNames": [
+              "appId",
+              "eventTimestamp"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_reels_events_appId_eventTimestamp` ON `${TABLE_NAME}` (`appId`, `eventTimestamp`)"
+          }
+        ]
+      },
+      {
+        "tableName": "daily_reels_app_split",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`statsDate` TEXT NOT NULL, `appId` TEXT NOT NULL, `displayName` TEXT NOT NULL, `reelCount` INTEGER NOT NULL, `viewDurationMs` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`statsDate`, `appId`))",
+        "fields": [
+          {
+            "fieldPath": "statsDate",
+            "columnName": "statsDate",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "appId",
+            "columnName": "appId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "displayName",
+            "columnName": "displayName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "reelCount",
+            "columnName": "reelCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "viewDurationMs",
+            "columnName": "viewDurationMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updatedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "statsDate",
+            "appId"
+          ]
+        }
+      },
+      {
+        "tableName": "hourly_reels_split",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`statsDate` TEXT NOT NULL, `hour` INTEGER NOT NULL, `appId` TEXT NOT NULL, `reelCount` INTEGER NOT NULL, `viewDurationMs` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`statsDate`, `hour`, `appId`))",
+        "fields": [
+          {
+            "fieldPath": "statsDate",
+            "columnName": "statsDate",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hour",
+            "columnName": "hour",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "appId",
+            "columnName": "appId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "reelCount",
+            "columnName": "reelCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "viewDurationMs",
+            "columnName": "viewDurationMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updatedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "statsDate",
+            "hour",
+            "appId"
+          ]
+        }
+      },
+      {
+        "tableName": "user_blocking_config",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `isBlockEnabled` INTEGER NOT NULL, `reelsAllowedCount` INTEGER NOT NULL, `reelsAllowedValidForMillis` INTEGER NOT NULL, `cooldownTimeInMillis` INTEGER NOT NULL, `blockStartTimestamp` INTEGER, `blockStartReelCount` INTEGER, `blockPauseExpiryTime` INTEGER, `hardBlockValidTill` INTEGER, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isBlockEnabled",
+            "columnName": "isBlockEnabled",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "reelsAllowedCount",
+            "columnName": "reelsAllowedCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "reelsAllowedValidForMillis",
+            "columnName": "reelsAllowedValidForMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cooldownTimeInMillis",
+            "columnName": "cooldownTimeInMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "blockStartTimestamp",
+            "columnName": "blockStartTimestamp",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "blockStartReelCount",
+            "columnName": "blockStartReelCount",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "blockPauseExpiryTime",
+            "columnName": "blockPauseExpiryTime",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "hardBlockValidTill",
+            "columnName": "hardBlockValidTill",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updatedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "lock_schedules",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `label` TEXT NOT NULL, `startMinuteOfDay` INTEGER NOT NULL, `endMinuteOfDay` INTEGER NOT NULL, `daysOfWeekMask` INTEGER NOT NULL, `isEnabled` INTEGER NOT NULL, `pausedUntilMs` INTEGER)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "label",
+            "columnName": "label",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startMinuteOfDay",
+            "columnName": "startMinuteOfDay",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "endMinuteOfDay",
+            "columnName": "endMinuteOfDay",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "daysOfWeekMask",
+            "columnName": "daysOfWeekMask",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isEnabled",
+            "columnName": "isEnabled",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pausedUntilMs",
+            "columnName": "pausedUntilMs",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "sealed_guesses",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`statsDate` TEXT NOT NULL, `guessedCount` INTEGER NOT NULL, `sealedAtMs` INTEGER NOT NULL, `revealedAtMs` INTEGER, PRIMARY KEY(`statsDate`))",
+        "fields": [
+          {
+            "fieldPath": "statsDate",
+            "columnName": "statsDate",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "guessedCount",
+            "columnName": "guessedCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sealedAtMs",
+            "columnName": "sealedAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "revealedAtMs",
+            "columnName": "revealedAtMs",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "statsDate"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '041bb47bcacf11b16cb7b11cbfcba072')"
+    ]
+  }
+}
