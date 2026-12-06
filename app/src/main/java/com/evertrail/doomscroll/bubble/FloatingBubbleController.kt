@@ -5,6 +5,7 @@ import android.content.Intent
 import android.provider.Settings
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.evertrail.doomscroll.core.config.BlockingDefaults
 import com.evertrail.doomscroll.core.data.prefs.AppPreferences
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -65,6 +66,6 @@ class FloatingBubbleController @Inject constructor(
 
     companion object {
         private const val TAG = "FloatingBubbleCtrl"
-        const val DEFAULT_HIDE_COOLDOWN_MS = 30 * 60_000L
+        const val DEFAULT_HIDE_COOLDOWN_MS = BlockingDefaults.BUBBLE_HIDE_COOLDOWN_MS
     }
 }

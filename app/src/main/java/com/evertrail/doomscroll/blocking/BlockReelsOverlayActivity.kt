@@ -49,6 +49,7 @@ import com.evertrail.doomscroll.blocking.challenge.UnlockChallenge
 import com.evertrail.doomscroll.blocking.nfc.NfcGateEvent
 import com.evertrail.doomscroll.blocking.nfc.NfcGateReader
 import com.evertrail.doomscroll.blocking.nfc.NfcHardwareState
+import com.evertrail.doomscroll.core.config.BlockingDefaults
 import com.evertrail.doomscroll.counter.AccessibilityAction
 import com.evertrail.doomscroll.counter.AccessibilityActionBus
 import com.evertrail.doomscroll.detector.TargetApps
@@ -186,8 +187,8 @@ class BlockReelsOverlayActivity : ComponentActivity() {
     companion object {
         const val EXTRA_SOURCE_APP_ID = "source_app_id"
         const val EXTRA_DECISION = "block_decision"
-        private const val LAUNCH_DEBOUNCE_MS = 1_500L
-        private const val TEMP_PAUSE_DURATION_MS = 5 * 60_000L
+        private const val LAUNCH_DEBOUNCE_MS = BlockingDefaults.OVERLAY_LAUNCH_DEBOUNCE_MS
+        private const val TEMP_PAUSE_DURATION_MS = BlockingDefaults.BLOCK_TEMP_PAUSE_MS
 
         @Volatile
         var isOverlayVisible: Boolean = false
@@ -293,7 +294,7 @@ private fun BlockOverlayContent(
                         onClick = { onRequestGate(PendingGateAction.PAUSE_FIVE_MIN) },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Pause 5 min (Unlock Gate)")
+                        Text("Pause ${BlockingDefaults.BLOCK_TEMP_PAUSE_MINUTES} min (Unlock Gate)")
                     }
 
                     TextButton(onClick = { onRequestGate(PendingGateAction.DISABLE_BLOCKING) }) {
@@ -371,11 +372,16 @@ private fun UnlockGatePanel(
             style = MaterialTheme.typography.labelSmall
         )
 
+        val availableOptions = if (nfcState == NfcHardwareState.READY) {
+            UnlockChallenge.entries
+        } else {
+            UnlockChallenge.PHYSICAL_FALLBACKS
+        }
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            UnlockChallenge.entries.forEach { option ->
+            availableOptions.forEach { option ->
                 FilterChip(
                     selected = selected == option,
                     onClick = { selected = option },

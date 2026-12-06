@@ -26,6 +26,8 @@ import androidx.core.app.NotificationCompat
 import com.evertrail.doomscroll.DoomScrollApplication
 import com.evertrail.doomscroll.MainActivity
 import com.evertrail.doomscroll.R
+import com.evertrail.doomscroll.core.config.BlockingDefaults
+import com.evertrail.doomscroll.core.config.NotificationIds
 import com.evertrail.doomscroll.core.data.repository.BlockingRepository
 import com.evertrail.doomscroll.core.data.repository.ReelsRepository
 import com.evertrail.doomscroll.counter.AccessibilityAction
@@ -193,7 +195,7 @@ class ReelsCounterFloatingService : Service() {
                 }
             }
             val hideBtn = Button(this@ReelsCounterFloatingService).apply {
-                text = "Hide 30m"
+                text = "Hide ${BlockingDefaults.BUBBLE_HIDE_COOLDOWN_MINUTES}m"
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 setOnClickListener {
                     floatingBubbleController.dismissForCooldown(this@ReelsCounterFloatingService)
@@ -328,7 +330,7 @@ class ReelsCounterFloatingService : Service() {
 
     companion object {
         private const val TAG = "ReelsBubbleService"
-        private const val NOTIFICATION_ID = 9910
+        private const val NOTIFICATION_ID = NotificationIds.FLOATING_BUBBLE_FGS
         const val EXTRA_INITIAL_COUNT = "extra_initial_count"
         const val ACTION_STOP = "com.evertrail.doomscroll.bubble.STOP"
 

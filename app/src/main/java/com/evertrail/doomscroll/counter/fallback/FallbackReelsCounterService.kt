@@ -20,6 +20,7 @@ import androidx.core.content.ContextCompat
 import com.evertrail.doomscroll.DoomScrollApplication
 import com.evertrail.doomscroll.MainActivity
 import com.evertrail.doomscroll.R
+import com.evertrail.doomscroll.core.config.NotificationIds
 import com.evertrail.doomscroll.blocking.BlockEngine
 import com.evertrail.doomscroll.blocking.BlockOverlayLauncher
 import com.evertrail.doomscroll.bubble.FloatingBubbleController
@@ -328,7 +329,7 @@ class FallbackReelsCounterService : Service() {
 
     companion object {
         private const val TAG = "FallbackCounter"
-        private const val NOTIFICATION_ID = 9912
+        private const val NOTIFICATION_ID = NotificationIds.FALLBACK_COUNTER_FGS
         private const val POLL_INTERVAL_MS = 1_500L
         private const val MOTION_BUCKET_MS = 4_000L
         const val ACTION_STOP = "com.evertrail.doomscroll.fallback.STOP"

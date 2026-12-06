@@ -8,12 +8,6 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
-data class FallbackAppSession(
-    val packageName: String,
-    val startedAtMs: Long,
-    val lastSeenAtMs: Long
-)
-
 /**
  * Detects foreground target short-form video apps using UsageStatsManager when
  * AccessibilityService is disabled. Mirrors mf.d in the decompiled APK.
@@ -25,7 +19,6 @@ class FallbackSessionDetector @Inject constructor(
     private val usageStatsManager: UsageStatsManager? =
         context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
 
-    private var activeSession: FallbackAppSession? = null
     private var lastForegroundPackage: String? = null
 
     fun pollForegroundTargetApp(nowMs: Long = System.currentTimeMillis()): String? {
@@ -40,10 +33,7 @@ class FallbackSessionDetector @Inject constructor(
 
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
-            val isForegroundEvent =
-                event.eventType == UsageEvents.Event.ACTIVITY_RESUMED ||
-                    event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
-            if (isForegroundEvent && event.timeStamp >= latestTs) {
+            if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED && event.timeStamp >= latestTs) {
                 latestTs = event.timeStamp
                 latestPkg = event.packageName
             }
@@ -53,26 +43,11 @@ class FallbackSessionDetector @Inject constructor(
             lastForegroundPackage = latestPkg
         }
 
-        val currentPkg = lastForegroundPackage
-        if (currentPkg != null && currentPkg in TargetApps.ALL_PACKAGES) {
-            val existing = activeSession
-            activeSession = if (existing != null && existing.packageName == currentPkg) {
-                existing.copy(lastSeenAtMs = nowMs)
-            } else {
-                FallbackAppSession(currentPkg, nowMs, nowMs)
-            }
-            return currentPkg
-        }
-
-        activeSession = null
-        return null
+        return lastForegroundPackage?.takeIf { it in TargetApps.ALL_PACKAGES }
     }
 
-    fun flushSession(): FallbackAppSession? {
-        val ended = activeSession
-        activeSession = null
+    fun flushSession() {
         lastForegroundPackage = null
-        return ended
     }
 
     companion object {

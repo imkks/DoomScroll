@@ -12,6 +12,7 @@ import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import com.evertrail.doomscroll.counter.ReelsAccessibilityService
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -43,19 +44,15 @@ class PermissionChecker @Inject constructor(
             context.contentResolver,
             Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
         ) ?: return false
-        val expected = ComponentName(
-            context.packageName,
-            "${context.packageName}.counter.ReelsAccessibilityService"
-        ).flattenToString()
-        val expectedShort = ComponentName(
-            context.packageName,
-            "${context.packageName}.counter.ReelsAccessibilityService"
-        ).flattenToShortString()
+        val component = ComponentName(context, ReelsAccessibilityService::class.java)
+        val expected = component.flattenToString()
+        val expectedShort = component.flattenToShortString()
         return enabledServices.split(':').any {
             it.equals(expected, ignoreCase = true) || it.equals(expectedShort, ignoreCase = true)
         }
     }
 
+    @Suppress("DEPRECATION")
     fun isUsageStatsGranted(): Boolean {
         val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager
             ?: return false

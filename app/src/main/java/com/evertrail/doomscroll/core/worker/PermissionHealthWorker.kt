@@ -17,6 +17,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.evertrail.doomscroll.DoomScrollApplication
 import com.evertrail.doomscroll.MainActivity
+import com.evertrail.doomscroll.core.config.NotificationIds
 import com.evertrail.doomscroll.core.data.repository.BlockingRepository
 import com.evertrail.doomscroll.core.permission.PermissionChecker
 import com.evertrail.doomscroll.core.permission.PermissionSnapshot
@@ -118,7 +119,7 @@ class PermissionHealthWorker @AssistedInject constructor(
 
     companion object {
         private const val UNIQUE_WORK_NAME = "doomscroll_permission_health"
-        private const val HEALTH_NOTIFICATION_ID = 9006
+        private const val HEALTH_NOTIFICATION_ID = NotificationIds.PERMISSION_HEALTH
 
         fun schedule(context: Context) {
             val request = PeriodicWorkRequestBuilder<PermissionHealthWorker>(

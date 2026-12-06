@@ -62,9 +62,13 @@ class MainViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val accessibilityConnected: StateFlow<Boolean> = ReelsAccessibilityService.isConnected
+    val foregroundPackage: StateFlow<String?> = ReelsAccessibilityService.foregroundPackage
     val liveScrollState: StateFlow<ScrollLiveState> = reelsScrollManager.liveState
     val bubbleRunning: StateFlow<Boolean> = ReelsCounterFloatingService.isRunning
     val fallbackRunning: StateFlow<Boolean> = FallbackReelsCounterService.isRunning
+
+    private val _dailyGoal = MutableStateFlow(appPreferences.dailyLimitGoal)
+    val dailyGoal: StateFlow<Int> = _dailyGoal.asStateFlow()
 
     private val _fallbackEnabled = MutableStateFlow(appPreferences.fallbackCounterEnabled)
     val fallbackEnabled: StateFlow<Boolean> = _fallbackEnabled.asStateFlow()
@@ -91,11 +95,13 @@ class MainViewModel @Inject constructor(
         blockEngine.currentUiState()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BlockUiState())
 
-    val weeklyStats: StateFlow<WeeklyStats?> = reelsRepository.observeTotalCountForDate()
-        .combine(blockingRepository.observeConfig()) { _, _ ->
-            statsCalculator.computeWeeklyStats()
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val weeklyStats: StateFlow<WeeklyStats?> = combine(
+        reelsRepository.observeTotalCountForDate(),
+        blockingRepository.observeConfig(),
+        _dailyGoal
+    ) { _, _, _ ->
+        statsCalculator.computeWeeklyStats()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val todayGuess = sealedGuessManager.observeTodayGuess()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -156,6 +162,18 @@ class MainViewModel @Inject constructor(
             blockEngine.activateHardBlock(minutes * 60_000L)
             widgetUpdater.refreshNow()
         }
+    }
+
+    fun clearHardBlock() {
+        viewModelScope.launch {
+            blockEngine.clearHardBlock()
+            widgetUpdater.refreshNow()
+        }
+    }
+
+    fun adjustDailyGoal(delta: Int) {
+        appPreferences.dailyLimitGoal = appPreferences.dailyLimitGoal + delta
+        _dailyGoal.value = appPreferences.dailyLimitGoal
     }
 
     fun pauseBlocking(minutes: Long = 5L) {

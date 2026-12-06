@@ -1,6 +1,7 @@
 package com.evertrail.doomscroll.widget
 
 import android.content.Context
+import com.evertrail.doomscroll.core.config.BlockingDefaults
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -10,7 +11,7 @@ data class WidgetSnapshot(
     val todayCount: Int = 0,
     val todayWatchMinutes: Int = 0,
     val isBlockEnabled: Boolean = false,
-    val allowedLimit: Int = 20,
+    val allowedLimit: Int = BlockingDefaults.DEFAULT_ALLOWED_REELS,
     val updatedAtMs: Long = 0L
 )
 
@@ -36,7 +37,7 @@ class WidgetSnapshotStore @Inject constructor(
         todayCount = prefs.getInt(KEY_COUNT, 0),
         todayWatchMinutes = prefs.getInt(KEY_WATCH_MIN, 0),
         isBlockEnabled = prefs.getBoolean(KEY_BLOCK_ENABLED, false),
-        allowedLimit = prefs.getInt(KEY_ALLOWED_LIMIT, 20),
+        allowedLimit = prefs.getInt(KEY_ALLOWED_LIMIT, BlockingDefaults.DEFAULT_ALLOWED_REELS),
         updatedAtMs = prefs.getLong(KEY_UPDATED_AT, 0L)
     )
 

@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import com.evertrail.doomscroll.blocking.BlockEngine
 import com.evertrail.doomscroll.blocking.BlockOverlayLauncher
 import com.evertrail.doomscroll.bubble.FloatingBubbleController
+import com.evertrail.doomscroll.core.config.BlockingDefaults
 import com.evertrail.doomscroll.counter.fallback.FallbackTierController
 import com.evertrail.doomscroll.detector.FacebookReelsDetector
 import com.evertrail.doomscroll.detector.InstagramReelsDetector
@@ -26,6 +27,7 @@ import com.evertrail.doomscroll.detector.TargetApps
 import com.evertrail.doomscroll.detector.TikTokDetector
 import com.evertrail.doomscroll.detector.YouTubeShortsDetector
 import com.evertrail.doomscroll.engagement.PaceNudgeEvaluator
+import com.evertrail.doomscroll.engagement.ReelRecallOverlayActivity
 import com.evertrail.doomscroll.lock.D1LockController
 import com.evertrail.doomscroll.lock.D1LockDecision
 import com.evertrail.doomscroll.lock.D1LockOverlayLauncher
@@ -130,6 +132,18 @@ class ReelsAccessibilityService : AccessibilityService() {
         }
         reelsScrollManager.onSessionEnded = { summary ->
             paceNudgeEvaluator.evaluateAndNotify(summary)
+            if (summary.totalReels >= BlockingDefaults.REEL_RECALL_SESSION_THRESHOLD &&
+                !ReelRecallOverlayActivity.isOverlayVisible
+            ) {
+                mainHandler.post {
+                    runCatching {
+                        startActivity(
+                            ReelRecallOverlayActivity.createIntent(this@ReelsAccessibilityService)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                }
+            }
         }
         widgetUpdater.refreshAsync()
         startDetectionLoop()
@@ -141,7 +155,7 @@ class ReelsAccessibilityService : AccessibilityService() {
         if (event == null || !_isConnected.value || !isScreenInteractive) return
         val pkg = event.packageName?.toString() ?: return
 
-        if (pkg == "com.android.systemui" || pkg == "android") return
+        if (pkg in TargetApps.IGNORED_SYSTEM_PACKAGES) return
 
         _foregroundPackage.value = pkg
 
@@ -207,12 +221,14 @@ class ReelsAccessibilityService : AccessibilityService() {
         val screenWidthPx = resources.displayMetrics.widthPixels
 
         val detection = when (pkg) {
-            TargetApps.INSTAGRAM -> instagramDetector.detect(root, pkg, screenWidthPx)
+            TargetApps.INSTAGRAM, TargetApps.INSTAGRAM_LITE ->
+                instagramDetector.detect(root, pkg, screenWidthPx)
             TargetApps.YOUTUBE -> youtubeDetector.detect(root, pkg, screenWidthPx)
             TargetApps.TIKTOK_MUSICAL, TargetApps.TIKTOK_TRILL ->
                 tiktokDetector.detect(root, pkg, screenWidthPx)
             TargetApps.SNAPCHAT -> snapchatDetector.detect(root, pkg, screenWidthPx)
-            TargetApps.FACEBOOK -> facebookDetector.detect(root, pkg, screenWidthPx)
+            TargetApps.FACEBOOK, TargetApps.FACEBOOK_LITE ->
+                facebookDetector.detect(root, pkg, screenWidthPx)
             else -> return
         }
 

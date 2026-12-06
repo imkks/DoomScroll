@@ -1,5 +1,7 @@
 package com.evertrail.doomscroll.blocking
 
+import com.evertrail.doomscroll.core.config.BlockingDefaults
+
 /**
  * Mirrors be.c in the decompiled APK.
  */
@@ -27,10 +29,10 @@ enum class BlockStatus {
  */
 data class BlockUiState(
     val status: BlockStatus = BlockStatus.NOT_SETUP,
-    val reelsAllowedCount: Int = 20,
-    val cooldownTimeInMillis: Long = 120 * 60_000L,
-    val reelsAllowedValidForMillis: Long = 30 * 60_000L,
-    val remainingReels: Int = 20,
+    val reelsAllowedCount: Int = BlockingDefaults.DEFAULT_ALLOWED_REELS,
+    val cooldownTimeInMillis: Long = BlockingDefaults.DEFAULT_COOLDOWN_MS,
+    val reelsAllowedValidForMillis: Long = BlockingDefaults.DEFAULT_WINDOW_MS,
+    val remainingReels: Int = BlockingDefaults.DEFAULT_ALLOWED_REELS,
     val cooldownExpiryTime: Long = 0L,
     val pauseExpiryTime: Long = 0L,
     val hardBlockValidTill: Long = 0L,

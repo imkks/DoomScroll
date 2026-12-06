@@ -10,6 +10,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.evertrail.doomscroll.DoomScrollApplication
+import com.evertrail.doomscroll.core.config.NotificationIds
 import com.evertrail.doomscroll.widget.WidgetUpdater
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
@@ -72,6 +73,6 @@ class D1LockAlarmReceiver : BroadcastReceiver() {
 
     companion object {
         const val ACTION_LOCK_BOUNDARY = "com.evertrail.doomscroll.lock.ACTION_LOCK_BOUNDARY"
-        private const val LOCK_NOTIFICATION_ID = 7360
+        private const val LOCK_NOTIFICATION_ID = NotificationIds.D1_LOCK_STATUS
     }
 }

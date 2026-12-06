@@ -2,6 +2,7 @@ package com.evertrail.doomscroll.core.data.prefs
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.evertrail.doomscroll.core.config.BlockingDefaults
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -18,8 +19,11 @@ class AppPreferences @Inject constructor(
         set(value) = prefs.edit().putLong(KEY_COUNTER_HIDDEN_UNTIL, value).apply()
 
     var dailyLimitGoal: Int
-        get() = prefs.getInt(KEY_DAILY_LIMIT_GOAL, DEFAULT_DAILY_GOAL)
-        set(value) = prefs.edit().putInt(KEY_DAILY_LIMIT_GOAL, value).apply()
+        get() = prefs.getInt(KEY_DAILY_LIMIT_GOAL, BlockingDefaults.DEFAULT_DAILY_GOAL)
+        set(value) = prefs.edit().putInt(
+            KEY_DAILY_LIMIT_GOAL,
+            value.coerceIn(BlockingDefaults.MIN_DAILY_GOAL, BlockingDefaults.MAX_DAILY_GOAL)
+        ).apply()
 
     var floatingBubbleEnabled: Boolean
         get() = prefs.getBoolean(KEY_FLOATING_BUBBLE_ENABLED, true)
@@ -35,6 +39,5 @@ class AppPreferences @Inject constructor(
         private const val KEY_DAILY_LIMIT_GOAL = "daily_limit_goal"
         private const val KEY_FLOATING_BUBBLE_ENABLED = "floating_bubble_enabled"
         private const val KEY_FALLBACK_COUNTER_ENABLED = "fallback_counter_enabled"
-        private const val DEFAULT_DAILY_GOAL = 50
     }
 }

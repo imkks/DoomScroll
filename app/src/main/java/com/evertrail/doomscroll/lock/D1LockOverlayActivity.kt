@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
+import com.evertrail.doomscroll.core.config.BlockingDefaults
 import com.evertrail.doomscroll.counter.AccessibilityAction
 import com.evertrail.doomscroll.counter.AccessibilityActionBus
 import com.evertrail.doomscroll.detector.TargetApps
@@ -104,7 +105,7 @@ class D1LockOverlayActivity : ComponentActivity() {
                                 onClick = ::pauseScheduleForTenMinutes,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("Pause Lock 10 min")
+                                Text("Pause Lock ${BlockingDefaults.D1_LOCK_PAUSE_MINUTES} min")
                             }
                         }
                     }
@@ -160,8 +161,8 @@ class D1LockOverlayActivity : ComponentActivity() {
         const val EXTRA_SCHEDULE_LABEL = "schedule_label"
         const val EXTRA_END_MINUTE = "end_minute"
         const val EXTRA_SCHEDULE_ID = "schedule_id"
-        private const val LAUNCH_DEBOUNCE_MS = 1_500L
-        private const val PAUSE_DURATION_MS = 10 * 60_000L
+        private const val LAUNCH_DEBOUNCE_MS = BlockingDefaults.OVERLAY_LAUNCH_DEBOUNCE_MS
+        private const val PAUSE_DURATION_MS = BlockingDefaults.D1_LOCK_PAUSE_MS
 
         @Volatile
         var isOverlayVisible: Boolean = false

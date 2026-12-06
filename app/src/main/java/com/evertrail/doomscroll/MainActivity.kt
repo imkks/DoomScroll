@@ -69,6 +69,7 @@ private fun FunctionalShellScreen(
     val blockingConfig by viewModel.blockingConfig.collectAsStateWithLifecycle()
     val blockUiState by viewModel.blockUiState.collectAsStateWithLifecycle()
     val accessibilityConnected by viewModel.accessibilityConnected.collectAsStateWithLifecycle()
+    val foregroundPackage by viewModel.foregroundPackage.collectAsStateWithLifecycle()
     val liveScrollState by viewModel.liveScrollState.collectAsStateWithLifecycle()
     val bubbleRunning by viewModel.bubbleRunning.collectAsStateWithLifecycle()
     val bubbleEnabled by viewModel.bubbleEnabled.collectAsStateWithLifecycle()
@@ -77,6 +78,7 @@ private fun FunctionalShellScreen(
     val lockSchedules by viewModel.lockSchedules.collectAsStateWithLifecycle()
     val weeklyStats by viewModel.weeklyStats.collectAsStateWithLifecycle()
     val todayGuess by viewModel.todayGuess.collectAsStateWithLifecycle()
+    val dailyGoal by viewModel.dailyGoal.collectAsStateWithLifecycle()
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -118,7 +120,7 @@ private fun FunctionalShellScreen(
                         style = MaterialTheme.typography.titleMedium
                     )
                     Text(
-                        text = "Active App: ${liveScrollState.activeAppId ?: "none"} | Session: ${liveScrollState.sessionReelCount}",
+                        text = "Active App: ${liveScrollState.activeAppId ?: "none"} | FG: ${foregroundPackage ?: "-"} | Session: ${liveScrollState.sessionReelCount}",
                         style = MaterialTheme.typography.bodySmall
                     )
                     Text(
@@ -184,10 +186,12 @@ private fun FunctionalShellScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { viewModel.adjustAllowedReels(-5) }) { Text("-5 Limit") }
                         OutlinedButton(onClick = { viewModel.adjustAllowedReels(+5) }) { Text("+5 Limit") }
+                        OutlinedButton(onClick = { viewModel.adjustWindowMinutes(15) }) { Text("+15m Win") }
                         OutlinedButton(onClick = { viewModel.adjustCooldownMinutes(30) }) { Text("+30m CD") }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { viewModel.activateHardBlock(15L) }) { Text("Hard Block 15m") }
+                        Button(onClick = { viewModel.activateHardBlock(15L) }) { Text("Hard Block") }
+                        OutlinedButton(onClick = viewModel::clearHardBlock) { Text("Clear HB") }
                         OutlinedButton(onClick = { viewModel.pauseBlocking(5L) }) { Text("Pause 5m") }
                         OutlinedButton(
                             onClick = {
@@ -197,7 +201,7 @@ private fun FunctionalShellScreen(
                                     BlockDecision.SHOW_REELS_EXHAUSTED
                                 )
                             }
-                        ) { Text("Test Overlay") }
+                        ) { Text("Overlay") }
                     }
                 }
             }
@@ -347,6 +351,14 @@ private fun FunctionalShellScreen(
                             "7d Total: ${stats.totalReels7d} reels (avg ${stats.averageReelsPerDay}/day) • Peak Hour: $peak",
                             style = MaterialTheme.typography.bodySmall
                         )
+                    }
+                    Text(
+                        "Daily Goal: $dailyGoal reels",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { viewModel.adjustDailyGoal(-10) }) { Text("-10 Goal") }
+                        OutlinedButton(onClick = { viewModel.adjustDailyGoal(+10) }) { Text("+10 Goal") }
                     }
                     val guessInfo = todayGuess?.let { "Today's Guess: ${it.guessedCount} reels" }
                         ?: "No guess sealed today"

@@ -11,6 +11,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.evertrail.doomscroll.DoomScrollApplication
 import com.evertrail.doomscroll.MainActivity
+import com.evertrail.doomscroll.core.config.NotificationIds
 import com.evertrail.doomscroll.counter.SessionSummary
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -98,6 +99,6 @@ class PaceNudgeEvaluator @Inject constructor(
         const val FAST_PACE_REEL_THRESHOLD = 10
         const val FAST_PACE_WINDOW_MS = 10 * 60_000L
         const val NUDGE_COOLDOWN_MS = 30 * 60_000L
-        private const val PACE_NUDGE_NOTIFICATION_ID = 7401
+        private const val PACE_NUDGE_NOTIFICATION_ID = NotificationIds.PACE_NUDGE
     }
 }
