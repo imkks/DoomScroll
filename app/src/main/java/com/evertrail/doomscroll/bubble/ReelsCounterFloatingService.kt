@@ -32,7 +32,6 @@ import androidx.core.app.NotificationCompat
 import com.evertrail.doomscroll.DoomScrollApplication
 import com.evertrail.doomscroll.MainActivity
 import com.evertrail.doomscroll.R
-import com.evertrail.doomscroll.blocking.MediaSilencer
 import com.evertrail.doomscroll.core.config.BlockingDefaults
 import com.evertrail.doomscroll.core.config.NotificationIds
 import com.evertrail.doomscroll.core.data.prefs.AppPreferences
@@ -113,9 +112,6 @@ class ReelsCounterFloatingService : Service() {
 
     @Inject
     lateinit var milestoneEvaluator: RoastMilestoneEvaluator
-
-    @Inject
-    lateinit var mediaSilencer: MediaSilencer
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val milestoneMutex = Mutex()
@@ -329,16 +325,16 @@ class ReelsCounterFloatingService : Service() {
         )
     }
 
-    private fun pauseUnderlyingMediaForPopover() {
-        mediaPausedByPopover = true
-        mediaSilencer.silenceAndHoldFocus(this)
-        accessibilityActionBus.emit(AccessibilityAction.PAUSE_MEDIA)
+    private suspend fun pauseUnderlyingMediaForPopover() {
+        // Mirrors BrainPal's ReelsCounterFloatingService.q(): dispatch center-tap pause via
+        // AccessibilityService and await completion BEFORE expanding the floating popover.
+        // Does NOT steal AudioFocus (which cuts audio while video keeps looping).
+        mediaPausedByPopover = accessibilityActionBus.requestPauseMedia(timeoutMs = 800L)
     }
 
     private fun releaseMediaPauseIfHeld(resumePlayback: Boolean) {
         if (!mediaPausedByPopover) return
         mediaPausedByPopover = false
-        mediaSilencer.releaseFocus(this)
         if (resumePlayback) {
             accessibilityActionBus.emit(AccessibilityAction.PLAY_MEDIA)
         }

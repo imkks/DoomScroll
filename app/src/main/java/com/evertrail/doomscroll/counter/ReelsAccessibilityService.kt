@@ -1,19 +1,19 @@
 package com.evertrail.doomscroll.counter
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Path
 import android.graphics.Rect
-import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
-import android.view.KeyEvent
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -114,6 +114,8 @@ class ReelsAccessibilityService : AccessibilityService() {
     private var screenReceiver: BroadcastReceiver? = null
     private var lastTargetPackage: String? = null
     private var lastVotedVideoId: String? = null
+    @Volatile
+    private var mediaPausedByGesture: Boolean = false
 
     @Volatile
     private var isScreenInteractive: Boolean = true
@@ -423,25 +425,128 @@ class ReelsAccessibilityService : AccessibilityService() {
     private fun startActionCollector() {
         actionBusJob?.cancel()
         actionBusJob = serviceScope.launch {
-            accessibilityActionBus.actions.collect { action ->
-                when (action) {
+            accessibilityActionBus.requests.collect { request ->
+                when (request.action) {
                     AccessibilityAction.PERFORM_BACK -> {
+                        mediaPausedByGesture = false
                         performGlobalAction(GLOBAL_ACTION_BACK)
+                        request.completion?.complete(true)
                     }
                     AccessibilityAction.EXIT_TO_HOME -> {
+                        mediaPausedByGesture = false
                         mediaSilencer.silenceAndHoldFocus(this@ReelsAccessibilityService)
                         performGlobalAction(GLOBAL_ACTION_HOME)
+                        request.completion?.complete(true)
                     }
                     AccessibilityAction.PAUSE_MEDIA -> {
-                        mediaSilencer.silenceAndHoldFocus(this@ReelsAccessibilityService)
+                        val paused = pauseForegroundShortVideo()
+                        request.completion?.complete(paused)
                     }
                     AccessibilityAction.PLAY_MEDIA -> {
                         mediaSilencer.releaseFocus(this@ReelsAccessibilityService)
-                        val audio = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-                        audio?.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY))
-                        audio?.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY))
+                        if (mediaPausedByGesture) {
+                            mediaPausedByGesture = false
+                            // Wait 500ms (mirrors BrainPal's ReelsAccessibilityService.e delay=0x1f4)
+                            // so the expanded popover/overlay is fully gone before tapping to resume.
+                            delay(RESUME_TAP_DELAY_MS)
+                            dispatchCenterTapGesture(onFinished = null)
+                        }
+                        request.completion?.complete(true)
                     }
                 }
+            }
+        }
+    }
+
+    /**
+     * Pauses the foreground short-form video player cleanly WITHOUT stealing AudioFocus
+     * (which cuts audio while video keeps looping).
+     *
+     * Mirrors BrainPal's `am/m.smali`: dispatches a 50ms center-screen tap via Accessibility
+     * `dispatchGesture()` on tap-to-pause apps (YouTube Shorts, TikTok, Facebook Reels,
+     * Snapchat Spotlight, and mobile browsers).
+     *
+     * On Instagram Reels, a single center tap toggles mute/unmute rather than pausing playback,
+     * so we check for an explicit Pause node first and avoid dispatching a mute-toggling tap.
+     */
+    private suspend fun pauseForegroundShortVideo(): Boolean {
+        val pkg = lastTargetPackage ?: _foregroundPackage.value ?: return false
+        if (pkg !in TargetApps.ALL_MONITORED_PACKAGES) return false
+
+        // 1. Prefer an explicit clickable Pause accessibility node if the player exposes one
+        if (clickExplicitPauseNode()) {
+            mediaPausedByGesture = false
+            return true
+        }
+
+        // 2. Instagram Reels single-tap mutes audio instead of pausing video — never send a mute tap
+        if (pkg == TargetApps.INSTAGRAM || pkg == TargetApps.INSTAGRAM_LITE) {
+            mediaPausedByGesture = false
+            return false
+        }
+
+        // 3. Tap-to-pause players (YouTube Shorts, TikTok, Facebook, Snapchat, Browsers):
+        // dispatch a 50ms center-screen tap and await completion before expanding the popover.
+        val tapDone = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        dispatchCenterTapGesture { completed ->
+            if (completed) {
+                mediaPausedByGesture = true
+            }
+            tapDone.complete(completed)
+        }
+        return kotlinx.coroutines.withTimeoutOrNull(700L) { tapDone.await() } ?: false
+    }
+
+    private fun clickExplicitPauseNode(): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        var visited = 0
+        while (queue.isNotEmpty() && visited < 120) {
+            val node = queue.removeFirst()
+            visited++
+            val desc = node.contentDescription?.toString()?.trim()?.lowercase().orEmpty()
+            val id = node.viewIdResourceName?.lowercase().orEmpty()
+            val isExplicitPause = (desc == "pause" || desc == "pause video" || desc == "pause short" ||
+                id.endsWith("pause_button") || id.endsWith("player_control_play_pause_replay_button"))
+            if (isExplicitPause && node.isVisibleToUser && node.isClickable) {
+                if (node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    return true
+                }
+            }
+            for (i in 0 until node.childCount) {
+                node.getChild(i)?.let { queue.add(it) }
+            }
+        }
+        return false
+    }
+
+    private fun dispatchCenterTapGesture(onFinished: ((Boolean) -> Unit)?) {
+        val dm = resources.displayMetrics
+        val cx = dm.widthPixels / 2f
+        val cy = dm.heightPixels / 2f
+        val path = Path().apply { moveTo(cx, cy) }
+        val stroke = GestureDescription.StrokeDescription(path, 0L, CENTER_TAP_DURATION_MS)
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+
+        mainHandler.post {
+            val dispatched = runCatching {
+                dispatchGesture(
+                    gesture,
+                    object : GestureResultCallback() {
+                        override fun onCompleted(gestureDescription: GestureDescription?) {
+                            onFinished?.invoke(true)
+                        }
+
+                        override fun onCancelled(gestureDescription: GestureDescription?) {
+                            onFinished?.invoke(false)
+                        }
+                    },
+                    null
+                )
+            }.getOrDefault(false)
+            if (!dispatched) {
+                onFinished?.invoke(false)
             }
         }
     }
@@ -482,6 +587,8 @@ class ReelsAccessibilityService : AccessibilityService() {
     companion object {
         private const val TAG = "ReelsA11yService"
         private const val DETECTION_THROTTLE_MS = 180L
+        private const val CENTER_TAP_DURATION_MS = 50L
+        private const val RESUME_TAP_DELAY_MS = 500L
         private const val FLOATING_WINDOW_THRESHOLD = 0.85f
         private const val WATCHDOG_WINDOW_MS = 600_000L
         private const val MAX_RESTARTS_PER_WINDOW = 5
