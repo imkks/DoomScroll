@@ -80,7 +80,6 @@ fun SmartUnlockGateCard(
         val isSensorChallenge = assigned in setOf(
             UnlockChallenge.PHONE_JAIL,
             UnlockChallenge.FOREHEAD_SCAN,
-            UnlockChallenge.WALK_STEPS,
             UnlockChallenge.JUMP_COUNT
         )
         if (!isSensorChallenge) {

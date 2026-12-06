@@ -1,11 +1,8 @@
 package com.evertrail.doomscroll.blocking.challenge
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorManager
-import androidx.core.content.ContextCompat
 import com.evertrail.doomscroll.blocking.nfc.NfcHardwareState
 import com.evertrail.doomscroll.core.data.prefs.AppPreferences
 import java.time.LocalTime
@@ -16,7 +13,6 @@ import kotlin.random.Random
 data class DeviceChallengeCapabilities(
     val hasAccelerometer: Boolean,
     val hasProximity: Boolean,
-    val hasStepSensor: Boolean,
     val hasLinearAcceleration: Boolean,
     val nfcReady: Boolean,
     val nfcPreferred: Boolean
@@ -28,17 +24,9 @@ data class DeviceChallengeCapabilities(
             nfcPreferred: Boolean
         ): DeviceChallengeCapabilities {
             val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
-            val hasActivityPerm = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.ACTIVITY_RECOGNITION
-            ) == PackageManager.PERMISSION_GRANTED
-            val hasStepHw = sm?.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR) != null ||
-                sm?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) != null
-
             return DeviceChallengeCapabilities(
                 hasAccelerometer = sm?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null,
                 hasProximity = sm?.getDefaultSensor(Sensor.TYPE_PROXIMITY) != null,
-                hasStepSensor = hasStepHw && hasActivityPerm,
                 hasLinearAcceleration = sm?.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION) != null,
                 nfcReady = nfcState == NfcHardwareState.READY,
                 nfcPreferred = nfcPreferred
@@ -49,9 +37,9 @@ data class DeviceChallengeCapabilities(
 
 /**
  * Zero-decision unlock challenge assigner (Hick's Law):
- * - Filters strictly to sensors actually available & permitted on this device.
+ * - Filters strictly to sensors actually available on this device (no Health / ACTIVITY_RECOGNITION permissions).
  * - Excludes NFC from the random pool unless the user explicitly enabled NFC in Settings.
- * - Excludes noisy active movement challenges (Walk Steps / Jumps) during quiet hours (10 PM - 7 AM).
+ * - Excludes noisy active movement challenges (Jumps) during quiet hours (10 PM - 7 AM).
  * - Avoids repeating the previously assigned challenge so friction stays genuinely pattern-interrupting.
  */
 @Singleton
@@ -73,9 +61,6 @@ class UnlockChallengeSelector @Inject constructor(
         }
         if (capabilities.hasProximity) {
             pool.add(UnlockChallenge.FOREHEAD_SCAN)
-        }
-        if (!quietHours && capabilities.hasStepSensor) {
-            pool.add(UnlockChallenge.WALK_STEPS)
         }
         if (!quietHours && capabilities.hasLinearAcceleration) {
             pool.add(UnlockChallenge.JUMP_COUNT)

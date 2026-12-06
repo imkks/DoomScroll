@@ -74,7 +74,6 @@ fun SettingsSheet(
     onGrantUsageStats: () -> Unit,
     onGrantNotifications: () -> Unit,
     onGrantBattery: () -> Unit,
-    onGrantActivityRecognition: () -> Unit,
     onUpdateRulesUrl: (String) -> Unit,
     onSyncRules: () -> Unit,
     onUpdateRoastUrl: (String) -> Unit,
@@ -90,8 +89,7 @@ fun SettingsSheet(
         PermissionEntry("Draw Over Apps", permissions.overlayGranted, onGrantOverlay),
         PermissionEntry("Notifications", permissions.notificationsGranted, onGrantNotifications),
         PermissionEntry("Battery Unrestricted", permissions.batteryOptimizationIgnored, onGrantBattery),
-        PermissionEntry("Usage Access (Backup)", permissions.usageStatsGranted, onGrantUsageStats),
-        PermissionEntry("Walk Gate Sensor", permissions.activityRecognitionGranted, onGrantActivityRecognition)
+        PermissionEntry("Usage Access (Backup)", permissions.usageStatsGranted, onGrantUsageStats)
     )
     val missingPermissions = allPermissions.filter { !it.granted }
     val grantedCount = allPermissions.size - missingPermissions.size

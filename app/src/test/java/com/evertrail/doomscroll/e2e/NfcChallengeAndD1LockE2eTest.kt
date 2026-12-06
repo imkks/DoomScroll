@@ -218,7 +218,6 @@ class NfcChallengeAndD1LockE2eTest {
         val fullCapsNoNfcOptIn = DeviceChallengeCapabilities(
             hasAccelerometer = true,
             hasProximity = true,
-            hasStepSensor = true,
             hasLinearAcceleration = true,
             nfcReady = true,
             nfcPreferred = false
@@ -228,6 +227,7 @@ class NfcChallengeAndD1LockE2eTest {
         repeat(15) {
             val picked = selector.pickInitial(fullCapsNoNfcOptIn, hourOfDay = 14, random = rng)
             assertThat(picked).isNotEqualTo(UnlockChallenge.NFC)
+            assertThat(picked).isNotEqualTo(UnlockChallenge.WALK_STEPS)
             if (previous != null) {
                 // Non-repeating across consecutive unlocks
                 assertThat(picked).isNotEqualTo(previous)
@@ -235,7 +235,7 @@ class NfcChallengeAndD1LockE2eTest {
             previous = picked
         }
 
-        // 2. Quiet hours (10 PM - 7 AM) never assign active movement challenges (Walk Steps / Jumps)
+        // 2. Quiet hours (10 PM - 7 AM) never assign active movement challenges (Jumps)
         val nightEligible = selector.eligiblePhysicalChallenges(fullCapsNoNfcOptIn, hourOfDay = 23)
         assertThat(nightEligible).doesNotContain(UnlockChallenge.WALK_STEPS)
         assertThat(nightEligible).doesNotContain(UnlockChallenge.JUMP_COUNT)
@@ -250,7 +250,6 @@ class NfcChallengeAndD1LockE2eTest {
         val bareDeviceCaps = DeviceChallengeCapabilities(
             hasAccelerometer = false,
             hasProximity = false,
-            hasStepSensor = false,
             hasLinearAcceleration = false,
             nfcReady = false,
             nfcPreferred = false

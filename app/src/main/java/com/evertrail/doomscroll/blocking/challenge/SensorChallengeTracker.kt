@@ -24,17 +24,10 @@ class SensorChallengeTracker(
         val sensorType = when (challenge) {
             UnlockChallenge.PHONE_JAIL -> Sensor.TYPE_ACCELEROMETER
             UnlockChallenge.FOREHEAD_SCAN -> Sensor.TYPE_PROXIMITY
-            UnlockChallenge.WALK_STEPS -> Sensor.TYPE_STEP_DETECTOR
             UnlockChallenge.JUMP_COUNT -> Sensor.TYPE_LINEAR_ACCELERATION
             else -> return false
         }
-        val sensor = manager.getDefaultSensor(sensorType)
-            ?: if (challenge == UnlockChallenge.WALK_STEPS) {
-                manager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
-            } else {
-                null
-            }
-            ?: return false
+        val sensor = manager.getDefaultSensor(sensorType) ?: return false
 
         activeSensor = sensor
         return manager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_UI)
@@ -54,8 +47,6 @@ class SensorChallengeTracker(
                 maxRangeCm = activeSensor?.maximumRange ?: 5f,
                 nowMs = now
             )
-            Sensor.TYPE_STEP_DETECTOR -> evaluator.onStepDetected(now)
-            Sensor.TYPE_STEP_COUNTER -> evaluator.onStepCounterTotal(event.values[0], now)
             Sensor.TYPE_LINEAR_ACCELERATION -> evaluator.onLinearAccelY(event.values[1], now)
             else -> return
         }

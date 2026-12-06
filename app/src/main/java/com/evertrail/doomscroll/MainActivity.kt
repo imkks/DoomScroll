@@ -212,9 +212,6 @@ private fun DoomScrollApp(
             onGrantBattery = {
                 context.startActivity(viewModel.permissionChecker.batteryOptimizationIntent())
             },
-            onGrantActivityRecognition = {
-                runtimePermissionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
-            },
             onUpdateRulesUrl = viewModel::updateRemoteRulesUrl,
             onSyncRules = viewModel::syncRemoteDetectorRules,
             onUpdateRoastUrl = viewModel::updateRemoteRoastUrl,

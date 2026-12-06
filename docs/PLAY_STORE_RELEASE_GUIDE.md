@@ -189,9 +189,12 @@ If Play review asks about any remaining permission in `AndroidManifest.xml`:
 | `SYSTEM_ALERT_WINDOW` | Renders the live on-screen floating reel counter pill and blocking overlay when limits are exceeded. |
 | `PACKAGE_USAGE_STATS` | Optional on-device fallback counter when Accessibility Service is disabled. |
 | `POST_NOTIFICATIONS` | Persistent notification for active shield/counter and binge/lock alerts (Android 13+). |
-| `ACTIVITY_RECOGNITION` | Optional step-counter sensor for the "Walk 15 Steps" physical unlock challenge. |
 | `NFC` | Optional physical NFC tag tap-to-unlock gate (opt-in only; `required="false"`). |
 | `RECEIVE_BOOT_COMPLETED` | Re-arms user-configured scheduled locks (e.g., Sleep Lock) after device reboot. |
+
+*(Note: `ACTIVITY_RECOGNITION` has been removed so DoomScroll does **not** trigger Google Play's Health Apps policy. Select **"My app does not have any health features"** in Play Console.)*
+
+> Ready-to-host Privacy Policy template: see `docs/PRIVACY_POLICY.md`.
 
 ---
 

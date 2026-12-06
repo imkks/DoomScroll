@@ -189,8 +189,7 @@ class FallbackCounterAndHealthE2eTest {
             overlayGranted = true,
             usageStatsGranted = true,
             notificationsGranted = true,
-            batteryOptimizationIgnored = true,
-            activityRecognitionGranted = true
+            batteryOptimizationIgnored = true
         )
         assertThat(PermissionHealthEvaluator.evaluate(healthy, accessibilityConnected = true))
             .isEqualTo(PermissionHealthStatus.HEALTHY)

@@ -22,8 +22,7 @@ data class PermissionSnapshot(
     val overlayGranted: Boolean,
     val usageStatsGranted: Boolean,
     val notificationsGranted: Boolean,
-    val batteryOptimizationIgnored: Boolean,
-    val activityRecognitionGranted: Boolean
+    val batteryOptimizationIgnored: Boolean
 )
 
 @Singleton
@@ -35,8 +34,7 @@ class PermissionChecker @Inject constructor(
         overlayGranted = Settings.canDrawOverlays(context),
         usageStatsGranted = isUsageStatsGranted(),
         notificationsGranted = isNotificationsGranted(),
-        batteryOptimizationIgnored = isBatteryOptimizationIgnored(),
-        activityRecognitionGranted = isActivityRecognitionGranted()
+        batteryOptimizationIgnored = isBatteryOptimizationIgnored()
     )
 
     fun isAccessibilityServiceEnabled(): Boolean {
@@ -75,13 +73,6 @@ class PermissionChecker @Inject constructor(
     fun isBatteryOptimizationIgnored(): Boolean {
         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
         return pm.isIgnoringBatteryOptimizations(context.packageName)
-    }
-
-    fun isActivityRecognitionGranted(): Boolean {
-        return ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.ACTIVITY_RECOGNITION
-        ) == PackageManager.PERMISSION_GRANTED
     }
 
     fun accessibilitySettingsIntent(): Intent =
