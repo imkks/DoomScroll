@@ -32,6 +32,7 @@ import com.evertrail.doomscroll.ui.components.AppTab
 import com.evertrail.doomscroll.ui.components.FloatingBottomDock
 import com.evertrail.doomscroll.ui.screens.BlockScreen
 import com.evertrail.doomscroll.ui.screens.HomeScreen
+import com.evertrail.doomscroll.ui.screens.OnboardingScreen
 import com.evertrail.doomscroll.ui.screens.SettingsSheet
 import com.evertrail.doomscroll.ui.screens.StatsScreen
 import com.evertrail.doomscroll.ui.theme.ObsidianColors
@@ -61,6 +62,7 @@ private fun DoomScrollApp(
     var showSettings by rememberSaveable { mutableStateOf(false) }
 
     val permissions by viewModel.permissions.collectAsStateWithLifecycle()
+    val onboardingCompleted by viewModel.onboardingCompleted.collectAsStateWithLifecycle()
     val todayCount by viewModel.todayCount.collectAsStateWithLifecycle()
     val todayWatchMinutes by viewModel.todayWatchMinutes.collectAsStateWithLifecycle()
     val todaySplits by viewModel.todaySplits.collectAsStateWithLifecycle()
@@ -94,6 +96,25 @@ private fun DoomScrollApp(
         contract = ActivityResultContracts.RequestPermission()
     ) {
         viewModel.refreshPermissions()
+    }
+
+    if (!onboardingCompleted) {
+        OnboardingScreen(
+            permissions = permissions,
+            onGrantAccessibility = {
+                context.startActivity(viewModel.permissionChecker.accessibilitySettingsIntent())
+            },
+            onGrantOverlay = {
+                context.startActivity(viewModel.permissionChecker.overlaySettingsIntent())
+            },
+            onGrantNotifications = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    runtimePermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            },
+            onComplete = viewModel::completeOnboarding
+        )
+        return
     }
 
     Box(
@@ -137,6 +158,7 @@ private fun DoomScrollApp(
                 onAddBedtimeSchedule = viewModel::addBedtimeSchedule,
                 onAddDeepWorkSchedule = viewModel::addDeepWorkSchedule,
                 onAddOneHourSchedule = viewModel::addActiveOneHourSchedule,
+                onAddCustomSchedule = viewModel::addCustomSchedule,
                 onToggleSchedule = viewModel::toggleLockSchedule,
                 onDeleteSchedule = viewModel::deleteLockSchedule
             )

@@ -21,7 +21,6 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
@@ -82,7 +81,7 @@ class ReelsCounterFloatingService : Service() {
     private var windowManager: WindowManager? = null
     private var rootView: LinearLayout? = null
     private var pillContainer: LinearLayout? = null
-    private var mascotImageView: ImageView? = null
+    private var mascotAvatarView: MascotProgressAvatarView? = null
     private var countTextView: TextView? = null
     private var expandedPanel: LinearLayout? = null
     private var roastTextView: TextView? = null
@@ -130,11 +129,13 @@ class ReelsCounterFloatingService : Service() {
         }
 
         _isRunning.value = true
+        val initialLimit = appPreferences.dailyLimitGoal.coerceAtLeast(1)
+        val initialProgress = initialCount.toFloat() / initialLimit.toFloat()
         if (rootView == null) {
-            attachBubbleView(initialCount, initialMood)
+            attachBubbleView(initialCount, initialMood, initialProgress)
             observeLiveStats()
         } else {
-            updatePillAppearance(initialCount, initialMood)
+            updatePillAppearance(initialCount, initialMood, initialProgress)
         }
 
         return START_NOT_STICKY
@@ -162,7 +163,8 @@ class ReelsCounterFloatingService : Service() {
                     appPreferences.dailyLimitGoal
                 }
                 val mood = MascotMood.resolve(todayCount, limitRef)
-                updatePillAppearance(todayCount, mood)
+                val progress = todayCount.toFloat() / limitRef.coerceAtLeast(1).toFloat()
+                updatePillAppearance(todayCount, mood, progress)
                 roastTextView?.text = roastMemeSelector.peekNext(todayCount).formattedCaption
                 val nm = getSystemService(NotificationManager::class.java)
                 nm?.notify(NOTIFICATION_ID, buildForegroundNotification(todayCount, mood))
@@ -170,20 +172,20 @@ class ReelsCounterFloatingService : Service() {
         }
     }
 
-    private fun updatePillAppearance(count: Int, mood: MascotMood) {
+    private fun updatePillAppearance(count: Int, mood: MascotMood, progress: Float) {
         val density = resources.displayMetrics.density
         val accentArgb = MascotNotificationHelper.accentArgb(mood)
         countTextView?.text = count.toString()
-        mascotImageView?.setImageResource(mood.drawableRes)
+        mascotAvatarView?.bind(mood, progress)
         pillContainer?.background = GradientDrawable().apply {
-            setColor(Color.argb(236, 13, 16, 22))
+            setColor(Color.argb(238, 13, 16, 22))
             cornerRadius = 999f
-            setStroke((1.5f * density).toInt().coerceAtLeast(2), accentArgb)
+            setStroke((1.2f * density).toInt().coerceAtLeast(1), Color.argb(120, Color.red(accentArgb), Color.green(accentArgb), Color.blue(accentArgb)))
         }
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun attachBubbleView(initialCount: Int, initialMood: MascotMood) {
+    private fun attachBubbleView(initialCount: Int, initialMood: MascotMood, initialProgress: Float) {
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         windowManager = wm
 
@@ -195,24 +197,23 @@ class ReelsCounterFloatingService : Service() {
             gravity = Gravity.END
         }
 
-        // Compact obsidian pill: [Reactive Mascot Icon] [27]
+        // Compact obsidian pill: [Reactive Mascot Avatar w/ Quota Progress Ring] [27]
         val pill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(6), dp(14), dp(6))
+            setPadding(dp(6), dp(5), dp(14), dp(5))
             elevation = 10f * density
         }
         pillContainer = pill
 
-        val mascotIv = ImageView(this).apply {
-            setImageResource(initialMood.drawableRes)
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply {
+        val mascotAvatar = MascotProgressAvatarView(this).apply {
+            bind(initialMood, initialProgress)
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply {
                 marginEnd = dp(8)
             }
         }
-        mascotImageView = mascotIv
-        pill.addView(mascotIv)
+        mascotAvatarView = mascotAvatar
+        pill.addView(mascotAvatar)
 
         val countTv = TextView(this).apply {
             text = initialCount.toString()
@@ -293,7 +294,7 @@ class ReelsCounterFloatingService : Service() {
         expandedPanel = panel
         root.addView(panel)
 
-        updatePillAppearance(initialCount, initialMood)
+        updatePillAppearance(initialCount, initialMood, initialProgress)
 
         val screenWidth = resources.displayMetrics.widthPixels
         val params = WindowManager.LayoutParams(
@@ -391,7 +392,7 @@ class ReelsCounterFloatingService : Service() {
         }
         rootView = null
         pillContainer = null
-        mascotImageView = null
+        mascotAvatarView = null
         countTextView = null
         expandedPanel = null
         roastTextView = null

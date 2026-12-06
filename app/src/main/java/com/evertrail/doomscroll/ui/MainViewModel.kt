@@ -100,6 +100,9 @@ class MainViewModel @Inject constructor(
     private val _permissions = MutableStateFlow(permissionChecker.snapshot())
     val permissions: StateFlow<PermissionSnapshot> = _permissions.asStateFlow()
 
+    private val _onboardingCompleted = MutableStateFlow(appPreferences.hasCompletedOnboarding)
+    val onboardingCompleted: StateFlow<Boolean> = _onboardingCompleted.asStateFlow()
+
     val todayCount: StateFlow<Int> = reelsRepository.observeTotalCountForDate()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
@@ -146,6 +149,33 @@ class MainViewModel @Inject constructor(
 
     fun refreshPermissions() {
         _permissions.value = permissionChecker.snapshot()
+    }
+
+    fun completeOnboarding(dailyGoal: Int, sessionLimit: Int) {
+        appPreferences.dailyLimitGoal = dailyGoal
+        _dailyGoal.value = appPreferences.dailyLimitGoal
+        appPreferences.hasCompletedOnboarding = true
+        _onboardingCompleted.value = true
+        viewModelScope.launch {
+            blockingRepository.updateConfig {
+                it.copy(
+                    isBlockEnabled = true,
+                    reelsAllowedCount = sessionLimit
+                )
+            }
+            widgetUpdater.refreshNow()
+        }
+    }
+
+    fun addCustomSchedule(label: String, startMinuteOfDay: Int, endMinuteOfDay: Int) {
+        viewModelScope.launch {
+            d1LockController.addSchedule(
+                label = label.ifBlank { "Focus Lock" },
+                startMinuteOfDay = startMinuteOfDay.coerceIn(0, 1439),
+                endMinuteOfDay = endMinuteOfDay.coerceIn(0, 1439)
+            )
+            d1LockAlarmScheduler.rescheduleNextBoundary()
+        }
     }
 
     fun toggleBlocking(enabled: Boolean) {

@@ -19,13 +19,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +63,7 @@ fun BlockScreen(
     onAddBedtimeSchedule: () -> Unit,
     onAddDeepWorkSchedule: () -> Unit,
     onAddOneHourSchedule: () -> Unit,
+    onAddCustomSchedule: (String, Int, Int) -> Unit,
     onToggleSchedule: (LockScheduleEntity, Boolean) -> Unit,
     onDeleteSchedule: (Long) -> Unit
 ) {
@@ -319,6 +323,10 @@ fun BlockScreen(
     }
 
     if (showAddScheduleDialog) {
+        var customLabel by remember { mutableStateOf("Study Lock") }
+        var startHour by remember { mutableIntStateOf(21) }
+        var endHour by remember { mutableIntStateOf(23) }
+
         AlertDialog(
             onDismissRequest = { showAddScheduleDialog = false },
             containerColor = ObsidianColors.Surface1,
@@ -338,6 +346,46 @@ fun BlockScreen(
                     SchedulePresetRow("1h Focus Lock", "Starts right now") {
                         onAddOneHourSchedule()
                         showAddScheduleDialog = false
+                    }
+                    HorizontalDivider(color = ObsidianColors.Hairline)
+                    Text(
+                        text = "CUSTOM WINDOW",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        color = ObsidianColors.TextMuted
+                    )
+                    OutlinedTextField(
+                        value = customLabel,
+                        onValueChange = { customLabel = it },
+                        label = { Text("Label") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    StepperRow(
+                        title = "Start",
+                        valueText = "%02d:00".format(startHour),
+                        onDecrement = { startHour = (startHour + 23) % 24 },
+                        onIncrement = { startHour = (startHour + 1) % 24 }
+                    )
+                    StepperRow(
+                        title = "End",
+                        valueText = "%02d:00".format(endHour),
+                        onDecrement = { endHour = (endHour + 23) % 24 },
+                        onIncrement = { endHour = (endHour + 1) % 24 }
+                    )
+                    Button(
+                        onClick = {
+                            onAddCustomSchedule(customLabel.trim(), startHour * 60, endHour * 60)
+                            showAddScheduleDialog = false
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ObsidianColors.Mint,
+                            contentColor = Color(0xFF041C11)
+                        )
+                    ) {
+                        Text("Save Custom Lock", fontWeight = FontWeight.Bold)
                     }
                 }
             },

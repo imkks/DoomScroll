@@ -133,7 +133,7 @@ class ReelsAccessibilityService : AccessibilityService() {
                     mainHandler.post {
                         Toast.makeText(
                             this@ReelsAccessibilityService,
-                            "5 reels left before cooldown",
+                            "5 reels left. Wrap it up.",
                             Toast.LENGTH_SHORT
                         ).show()
                     }

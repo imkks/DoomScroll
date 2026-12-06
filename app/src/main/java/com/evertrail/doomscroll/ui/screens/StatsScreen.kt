@@ -1,6 +1,5 @@
 package com.evertrail.doomscroll.ui.screens
 
-import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.evertrail.doomscroll.core.data.db.entity.DailyReelsAppSplitEntity
+import com.evertrail.doomscroll.engagement.RealityCheckCardExporter
 import com.evertrail.doomscroll.engagement.WeeklyStats
 import com.evertrail.doomscroll.ui.components.DoomMascotHero
 import com.evertrail.doomscroll.ui.components.MascotMood
@@ -52,13 +52,7 @@ fun StatsScreen(
     val streakDays = weeklyStats?.limitStreakDays ?: 0
     val peakHour = weeklyStats?.todayPeakHour
     val mood = MascotMood.resolve(todayCount, dailyGoal)
-
-    val shareText = buildString {
-        append("My DoomScroll Reality Check:\n")
-        append("• Brain Rot Score: $rotScore/100 (${mood.statusLabel})\n")
-        append("• Limit Streak: ${streakDays}d under $dailyGoal reels\n")
-        append("• Today: $todayCount reels")
-    }
+    val weeklyAvg = weeklyStats?.averageReelsPerDay ?: 0
 
     Column(
         modifier = Modifier
@@ -85,11 +79,14 @@ fun StatsScreen(
                     .background(ObsidianColors.Surface1)
                     .border(1.dp, ObsidianColors.HairlineStrong, CircleShape)
                     .clickable {
-                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, shareText)
-                        }
-                        context.startActivity(Intent.createChooser(sendIntent, "Share Reality Check"))
+                        RealityCheckCardExporter.exportAndShare(
+                            context = context,
+                            rotScore = rotScore,
+                            streakDays = streakDays,
+                            todayCount = todayCount,
+                            dailyGoal = dailyGoal,
+                            weeklyAvg = weeklyAvg
+                        )
                     }
                     .padding(horizontal = 14.dp, vertical = 8.dp)
             ) {

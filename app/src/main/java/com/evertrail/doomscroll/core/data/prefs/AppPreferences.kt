@@ -69,6 +69,10 @@ class AppPreferences @Inject constructor(
         get() = prefs.getString(KEY_REMOTE_ROAST_ETAG, null)
         set(value) = prefs.edit().putString(KEY_REMOTE_ROAST_ETAG, value).apply()
 
+    var hasCompletedOnboarding: Boolean
+        get() = prefs.getBoolean(KEY_ONBOARDING_COMPLETED, false)
+        set(value) = prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETED, value).apply()
+
     companion object {
         private const val PREFS_NAME = "doomscroll_prefs"
         private const val KEY_COUNTER_HIDDEN_UNTIL = "counter_hidden_until"
@@ -84,5 +88,6 @@ class AppPreferences @Inject constructor(
         private const val KEY_ROAST_SHOWN_COUNT = "br_gif_milestone_shown_count_v1"
         private const val KEY_REMOTE_ROAST_URL = "remote_roast_catalog_url"
         private const val KEY_REMOTE_ROAST_ETAG = "remote_roast_catalog_etag"
+        private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed_v1"
     }
 }
