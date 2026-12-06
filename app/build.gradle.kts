@@ -7,15 +7,21 @@ plugins {
     alias(libs.plugins.room)
 }
 
-val robolectricDeps: Configuration by configurations.creating {
+val robolectricSdk34: Configuration by configurations.creating {
     isCanBeConsumed = false
     isCanBeResolved = true
+    isTransitive = false
+}
+val robolectricSdk35: Configuration by configurations.creating {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+    isTransitive = false
 }
 
 val robolectricDepsDir = layout.buildDirectory.dir("robolectric-deps")
 
-val prepareRobolectricDeps by tasks.registering(Copy::class) {
-    from(robolectricDeps)
+val prepareRobolectricDeps by tasks.registering(Sync::class) {
+    from(robolectricSdk34, robolectricSdk35)
     into(robolectricDepsDir)
 }
 
@@ -110,8 +116,8 @@ room {
 dependencies {
     // Pre-resolve Robolectric SDKs (API 34 test runtime + API 35 resource loader) via Gradle
     // so CI never hits Robolectric's flaky MavenArtifactFetcher over HttpURLConnection
-    robolectricDeps("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
-    robolectricDeps("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7")
+    robolectricSdk34("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
+    robolectricSdk35("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
