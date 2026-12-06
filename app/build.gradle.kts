@@ -15,14 +15,41 @@ android {
         applicationId = "com.evertrail.doomscroll"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
+        versionName = (project.findProperty("versionName") as String?)?.takeIf { it.isNotBlank() } ?: "0.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    val releaseKeystorePath = (project.findProperty("SIGNING_KEYSTORE_PATH") as String?)
+        ?: System.getenv("SIGNING_KEYSTORE_PATH")
+    val releaseStorePassword = (project.findProperty("SIGNING_STORE_PASSWORD") as String?)
+        ?: System.getenv("SIGNING_STORE_PASSWORD")
+    val releaseKeyAlias = (project.findProperty("SIGNING_KEY_ALIAS") as String?)
+        ?: System.getenv("SIGNING_KEY_ALIAS")
+    val releaseKeyPassword = (project.findProperty("SIGNING_KEY_PASSWORD") as String?)
+        ?: System.getenv("SIGNING_KEY_PASSWORD")
+    val hasReleaseSigning = !releaseKeystorePath.isNullOrBlank() &&
+        !releaseStorePassword.isNullOrBlank() &&
+        !releaseKeyAlias.isNullOrBlank() &&
+        !releaseKeyPassword.isNullOrBlank()
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
