@@ -53,6 +53,19 @@
             </intent-filter>
         </activity>
 
+        <service
+            android:name=".counter.ReelsAccessibilityService"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+
         <!-- Disable default WorkManager initializer so HiltWorkerFactory is used -->
         <provider
             android:name="androidx.startup.InitializationProvider"

@@ -8,6 +8,9 @@ import com.evertrail.doomscroll.core.data.repository.BlockingRepository
 import com.evertrail.doomscroll.core.data.repository.ReelsRepository
 import com.evertrail.doomscroll.core.permission.PermissionChecker
 import com.evertrail.doomscroll.core.permission.PermissionSnapshot
+import com.evertrail.doomscroll.counter.ReelsAccessibilityService
+import com.evertrail.doomscroll.counter.ReelsScrollManager
+import com.evertrail.doomscroll.counter.ScrollLiveState
 import com.evertrail.doomscroll.detector.TargetApps
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,8 +25,12 @@ import javax.inject.Inject
 class MainViewModel @Inject constructor(
     private val reelsRepository: ReelsRepository,
     private val blockingRepository: BlockingRepository,
+    private val reelsScrollManager: ReelsScrollManager,
     val permissionChecker: PermissionChecker
 ) : ViewModel() {
+
+    val accessibilityConnected: StateFlow<Boolean> = ReelsAccessibilityService.isConnected
+    val liveScrollState: StateFlow<ScrollLiveState> = reelsScrollManager.liveState
 
     private val _permissions = MutableStateFlow(permissionChecker.snapshot())
     val permissions: StateFlow<PermissionSnapshot> = _permissions.asStateFlow()

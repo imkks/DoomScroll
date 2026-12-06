@@ -63,6 +63,8 @@ private fun FunctionalShellScreen(
     val todayCount by viewModel.todayCount.collectAsStateWithLifecycle()
     val todaySplits by viewModel.todaySplits.collectAsStateWithLifecycle()
     val blockingConfig by viewModel.blockingConfig.collectAsStateWithLifecycle()
+    val accessibilityConnected by viewModel.accessibilityConnected.collectAsStateWithLifecycle()
+    val liveScrollState by viewModel.liveScrollState.collectAsStateWithLifecycle()
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -90,9 +92,29 @@ private fun FunctionalShellScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "DoomScroll — Functional Shell (Phase 1)",
+                text = "DoomScroll — Functional Shell (Phase 2)",
                 style = MaterialTheme.typography.titleLarge
             )
+
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Accessibility Service: ${if (accessibilityConnected) "CONNECTED" else "DISCONNECTED"}",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        text = "Active App: ${liveScrollState.activeAppId ?: "none"} | Session: ${liveScrollState.sessionReelCount}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        text = "Video ID: ${liveScrollState.activeVideoId ?: "-"} | Audio: ${liveScrollState.lastAudioState ?: "-"}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
 
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(
