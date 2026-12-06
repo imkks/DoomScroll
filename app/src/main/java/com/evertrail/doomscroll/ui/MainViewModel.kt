@@ -8,6 +8,7 @@ import com.evertrail.doomscroll.blocking.BlockUiState
 import com.evertrail.doomscroll.bubble.FloatingBubbleController
 import com.evertrail.doomscroll.bubble.ReelsCounterFloatingService
 import com.evertrail.doomscroll.core.data.db.entity.DailyReelsAppSplitEntity
+import com.evertrail.doomscroll.core.data.db.entity.LockScheduleEntity
 import com.evertrail.doomscroll.core.data.db.entity.UserBlockingConfigEntity
 import com.evertrail.doomscroll.core.data.prefs.AppPreferences
 import com.evertrail.doomscroll.core.data.repository.BlockingRepository
@@ -18,6 +19,9 @@ import com.evertrail.doomscroll.counter.ReelsAccessibilityService
 import com.evertrail.doomscroll.counter.ReelsScrollManager
 import com.evertrail.doomscroll.counter.ScrollLiveState
 import com.evertrail.doomscroll.detector.TargetApps
+import com.evertrail.doomscroll.lock.D1LockAlarmScheduler
+import com.evertrail.doomscroll.lock.D1LockController
+import com.evertrail.doomscroll.lock.D1LockOverlayLauncher
 import com.evertrail.doomscroll.widget.WidgetUpdater
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +31,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.ZonedDateTime
 import javax.inject.Inject
 
 @HiltViewModel
@@ -37,10 +42,16 @@ class MainViewModel @Inject constructor(
     private val appPreferences: AppPreferences,
     private val widgetUpdater: WidgetUpdater,
     private val blockEngine: BlockEngine,
+    private val d1LockController: D1LockController,
+    private val d1LockAlarmScheduler: D1LockAlarmScheduler,
+    val d1LockOverlayLauncher: D1LockOverlayLauncher,
     val blockOverlayLauncher: BlockOverlayLauncher,
     val floatingBubbleController: FloatingBubbleController,
     val permissionChecker: PermissionChecker
 ) : ViewModel() {
+
+    val lockSchedules: StateFlow<List<LockScheduleEntity>> = d1LockController.observeSchedules()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val accessibilityConnected: StateFlow<Boolean> = ReelsAccessibilityService.isConnected
     val liveScrollState: StateFlow<ScrollLiveState> = reelsScrollManager.liveState
@@ -136,5 +147,44 @@ class MainViewModel @Inject constructor(
     fun toggleBubbleEnabled(enabled: Boolean) {
         appPreferences.floatingBubbleEnabled = enabled
         _bubbleEnabled.value = enabled
+    }
+
+    fun addBedtimeSchedule() {
+        viewModelScope.launch {
+            d1LockController.addSchedule(
+                label = "Bedtime Lock",
+                startMinuteOfDay = 22 * 60,
+                endMinuteOfDay = 7 * 60
+            )
+            d1LockAlarmScheduler.rescheduleNextBoundary()
+        }
+    }
+
+    fun addActiveOneHourSchedule() {
+        viewModelScope.launch {
+            val now = ZonedDateTime.now()
+            val startMin = now.hour * 60 + now.minute
+            val endMin = (startMin + 60) % 1440
+            d1LockController.addSchedule(
+                label = "Focus Lock (1h)",
+                startMinuteOfDay = startMin,
+                endMinuteOfDay = endMin
+            )
+            d1LockAlarmScheduler.rescheduleNextBoundary()
+        }
+    }
+
+    fun toggleLockSchedule(schedule: LockScheduleEntity, enabled: Boolean) {
+        viewModelScope.launch {
+            d1LockController.toggleSchedule(schedule, enabled)
+            d1LockAlarmScheduler.rescheduleNextBoundary()
+        }
+    }
+
+    fun deleteLockSchedule(id: Long) {
+        viewModelScope.launch {
+            d1LockController.deleteSchedule(id)
+            d1LockAlarmScheduler.rescheduleNextBoundary()
+        }
     }
 }

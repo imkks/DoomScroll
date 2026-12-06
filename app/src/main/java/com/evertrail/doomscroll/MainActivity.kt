@@ -39,6 +39,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.evertrail.doomscroll.blocking.BlockDecision
 import com.evertrail.doomscroll.detector.TargetApps
+import com.evertrail.doomscroll.lock.D1LockController
 import com.evertrail.doomscroll.ui.MainViewModel
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -69,6 +70,7 @@ private fun FunctionalShellScreen(
     val liveScrollState by viewModel.liveScrollState.collectAsStateWithLifecycle()
     val bubbleRunning by viewModel.bubbleRunning.collectAsStateWithLifecycle()
     val bubbleEnabled by viewModel.bubbleEnabled.collectAsStateWithLifecycle()
+    val lockSchedules by viewModel.lockSchedules.collectAsStateWithLifecycle()
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -96,7 +98,7 @@ private fun FunctionalShellScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "DoomScroll — Functional Shell (Phase 4)",
+                text = "DoomScroll — Functional Shell (Phase 5)",
                 style = MaterialTheme.typography.titleLarge
             )
 
@@ -230,6 +232,58 @@ private fun FunctionalShellScreen(
                         ) {
                             Text("Hide")
                         }
+                    }
+                }
+            }
+
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("D1 Scheduled Locks", style = MaterialTheme.typography.titleMedium)
+                    if (lockSchedules.isEmpty()) {
+                        Text("No scheduled locks configured.", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        lockSchedules.forEach { schedule ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text(schedule.label, style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        "${D1LockController.formatMinutes(schedule.startMinuteOfDay)} - ${D1LockController.formatMinutes(schedule.endMinuteOfDay)}",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Switch(
+                                        checked = schedule.isEnabled,
+                                        onCheckedChange = { viewModel.toggleLockSchedule(schedule, it) }
+                                    )
+                                    OutlinedButton(onClick = { viewModel.deleteLockSchedule(schedule.id) }) {
+                                        Text("Del")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = viewModel::addActiveOneHourSchedule) { Text("+1h Now") }
+                        OutlinedButton(onClick = viewModel::addBedtimeSchedule) { Text("+Bedtime") }
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.d1LockOverlayLauncher.launch(
+                                    context = context,
+                                    sourceAppId = TargetApps.INSTAGRAM,
+                                    scheduleLabel = "Test Lock",
+                                    endMinuteOfDay = 23 * 60,
+                                    scheduleId = -1L
+                                )
+                            }
+                        ) { Text("Test D1") }
                     }
                 }
             }

@@ -24,6 +24,9 @@ import com.evertrail.doomscroll.detector.SnapchatSpotlightDetector
 import com.evertrail.doomscroll.detector.TargetApps
 import com.evertrail.doomscroll.detector.TikTokDetector
 import com.evertrail.doomscroll.detector.YouTubeShortsDetector
+import com.evertrail.doomscroll.lock.D1LockController
+import com.evertrail.doomscroll.lock.D1LockDecision
+import com.evertrail.doomscroll.lock.D1LockOverlayLauncher
 import com.evertrail.doomscroll.widget.WidgetUpdater
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
@@ -63,6 +66,12 @@ class ReelsAccessibilityService : AccessibilityService() {
 
     @Inject
     lateinit var blockOverlayLauncher: BlockOverlayLauncher
+
+    @Inject
+    lateinit var d1LockController: D1LockController
+
+    @Inject
+    lateinit var d1LockOverlayLauncher: D1LockOverlayLauncher
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -201,6 +210,19 @@ class ReelsAccessibilityService : AccessibilityService() {
 
         val videoId = detection.videoIdentifier
         if (detection.isDetected && !videoId.isNullOrBlank()) {
+            // Check D1 schedule lock BEFORE quota blocking (matches BrainPal precedence)
+            val d1Decision = d1LockController.checkLock()
+            if (d1Decision is D1LockDecision.Locked) {
+                d1LockOverlayLauncher.launch(
+                    context = this,
+                    sourceAppId = pkg,
+                    scheduleLabel = d1Decision.schedule.label,
+                    endMinuteOfDay = d1Decision.schedule.endMinuteOfDay,
+                    scheduleId = d1Decision.schedule.id
+                )
+                return
+            }
+
             val enforcement = blockEngine.checkAndEnforce()
             if (enforcement.decision != null) {
                 blockOverlayLauncher.launch(this, pkg, enforcement.decision)
