@@ -19,6 +19,7 @@ import com.evertrail.doomscroll.blocking.BlockEngine
 import com.evertrail.doomscroll.blocking.BlockOverlayLauncher
 import com.evertrail.doomscroll.bubble.FloatingBubbleController
 import com.evertrail.doomscroll.core.config.BlockingDefaults
+import com.evertrail.doomscroll.core.config.DetectorRulesStore
 import com.evertrail.doomscroll.counter.fallback.FallbackTierController
 import com.evertrail.doomscroll.detector.FacebookReelsDetector
 import com.evertrail.doomscroll.detector.InstagramReelsDetector
@@ -83,6 +84,9 @@ class ReelsAccessibilityService : AccessibilityService() {
     @Inject
     lateinit var paceNudgeEvaluator: PaceNudgeEvaluator
 
+    @Inject
+    lateinit var detectorRulesStore: DetectorRulesStore
+
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -97,11 +101,12 @@ class ReelsAccessibilityService : AccessibilityService() {
     @Volatile
     private var isScreenInteractive: Boolean = true
 
-    private val instagramDetector = InstagramReelsDetector()
-    private val youtubeDetector = YouTubeShortsDetector()
-    private val tiktokDetector = TikTokDetector()
-    private val snapchatDetector = SnapchatSpotlightDetector()
-    private val facebookDetector = FacebookReelsDetector()
+    private val rulesProvider = { detectorRulesStore.current }
+    private val instagramDetector = InstagramReelsDetector(rulesProvider = rulesProvider)
+    private val youtubeDetector = YouTubeShortsDetector(rulesProvider = rulesProvider)
+    private val tiktokDetector = TikTokDetector(rulesProvider = rulesProvider)
+    private val snapchatDetector = SnapchatSpotlightDetector(rulesProvider = rulesProvider)
+    private val facebookDetector = FacebookReelsDetector(rulesProvider = rulesProvider)
 
     override fun onServiceConnected() {
         super.onServiceConnected()

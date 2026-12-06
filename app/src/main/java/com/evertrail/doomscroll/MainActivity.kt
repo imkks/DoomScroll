@@ -22,6 +22,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -79,6 +80,9 @@ private fun FunctionalShellScreen(
     val weeklyStats by viewModel.weeklyStats.collectAsStateWithLifecycle()
     val todayGuess by viewModel.todayGuess.collectAsStateWithLifecycle()
     val dailyGoal by viewModel.dailyGoal.collectAsStateWithLifecycle()
+    val detectorRules by viewModel.detectorRules.collectAsStateWithLifecycle()
+    val remoteRulesUrl by viewModel.remoteRulesUrl.collectAsStateWithLifecycle()
+    val remoteSyncStatus by viewModel.remoteSyncStatus.collectAsStateWithLifecycle()
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -383,6 +387,34 @@ private fun FunctionalShellScreen(
                                 context.startActivity(ReelRecallOverlayActivity.createIntent(context))
                             }
                         ) { Text("Reel Recall") }
+                    }
+                }
+            }
+
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Remote Detector Rules (HTTPS)", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Active: v${detectorRules.version} (${detectorRules.updatedAt}) • $remoteSyncStatus",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = remoteRulesUrl,
+                        onValueChange = viewModel::updateRemoteRulesUrl,
+                        label = { Text("Rules JSON URL (https://...)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = viewModel::syncRemoteDetectorRules) {
+                            Text("Sync Rules")
+                        }
+                        OutlinedButton(onClick = viewModel::resetDetectorRulesToBundled) {
+                            Text("Reset Defaults")
+                        }
                     }
                 }
             }

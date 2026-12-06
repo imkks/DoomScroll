@@ -7,6 +7,10 @@ import com.evertrail.doomscroll.blocking.BlockOverlayLauncher
 import com.evertrail.doomscroll.blocking.BlockUiState
 import com.evertrail.doomscroll.bubble.FloatingBubbleController
 import com.evertrail.doomscroll.bubble.ReelsCounterFloatingService
+import com.evertrail.doomscroll.core.config.DetectorRules
+import com.evertrail.doomscroll.core.config.DetectorRulesStore
+import com.evertrail.doomscroll.core.config.RemoteDetectorConfigFetcher
+import com.evertrail.doomscroll.core.config.RemoteSyncResult
 import com.evertrail.doomscroll.core.data.db.entity.DailyReelsAppSplitEntity
 import com.evertrail.doomscroll.core.data.db.entity.LockScheduleEntity
 import com.evertrail.doomscroll.core.data.db.entity.UserBlockingConfigEntity
@@ -51,6 +55,8 @@ class MainViewModel @Inject constructor(
     private val d1LockAlarmScheduler: D1LockAlarmScheduler,
     private val statsCalculator: StatsCalculator,
     private val sealedGuessManager: SealedGuessManager,
+    private val detectorRulesStore: DetectorRulesStore,
+    private val remoteDetectorConfigFetcher: RemoteDetectorConfigFetcher,
     val d1LockOverlayLauncher: D1LockOverlayLauncher,
     val blockOverlayLauncher: BlockOverlayLauncher,
     val floatingBubbleController: FloatingBubbleController,
@@ -66,6 +72,14 @@ class MainViewModel @Inject constructor(
     val liveScrollState: StateFlow<ScrollLiveState> = reelsScrollManager.liveState
     val bubbleRunning: StateFlow<Boolean> = ReelsCounterFloatingService.isRunning
     val fallbackRunning: StateFlow<Boolean> = FallbackReelsCounterService.isRunning
+
+    val detectorRules: StateFlow<DetectorRules> = detectorRulesStore.rules
+
+    private val _remoteRulesUrl = MutableStateFlow(appPreferences.remoteRulesUrl)
+    val remoteRulesUrl: StateFlow<String> = _remoteRulesUrl.asStateFlow()
+
+    private val _remoteSyncStatus = MutableStateFlow("Idle")
+    val remoteSyncStatus: StateFlow<String> = _remoteSyncStatus.asStateFlow()
 
     private val _dailyGoal = MutableStateFlow(appPreferences.dailyLimitGoal)
     val dailyGoal: StateFlow<Int> = _dailyGoal.asStateFlow()
@@ -230,5 +244,28 @@ class MainViewModel @Inject constructor(
             d1LockController.deleteSchedule(id)
             d1LockAlarmScheduler.rescheduleNextBoundary()
         }
+    }
+
+    fun updateRemoteRulesUrl(url: String) {
+        appPreferences.remoteRulesUrl = url
+        _remoteRulesUrl.value = appPreferences.remoteRulesUrl
+    }
+
+    fun syncRemoteDetectorRules() {
+        viewModelScope.launch {
+            _remoteSyncStatus.value = "Syncing..."
+            _remoteSyncStatus.value = when (val result = remoteDetectorConfigFetcher.sync()) {
+                is RemoteSyncResult.Updated -> "Updated to v${result.version}"
+                RemoteSyncResult.NotModified -> "Up to date (304)"
+                RemoteSyncResult.SkippedNoUrl -> "No HTTPS URL configured"
+                is RemoteSyncResult.Rejected -> "Rejected: ${result.reason}"
+                is RemoteSyncResult.NetworkError -> "Error: ${result.reason}"
+            }
+        }
+    }
+
+    fun resetDetectorRulesToBundled() {
+        val bundled = detectorRulesStore.resetToBundled()
+        _remoteSyncStatus.value = "Reset to bundled v${bundled.version}"
     }
 }

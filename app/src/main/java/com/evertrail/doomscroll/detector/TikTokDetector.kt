@@ -1,12 +1,14 @@
 package com.evertrail.doomscroll.detector
 
 import android.view.accessibility.AccessibilityNodeInfo
+import com.evertrail.doomscroll.core.config.DetectorRules
 
 /**
  * TikTok detector mirroring sa.e + ReelsAccessibilityService.smali view IDs.
  */
 class TikTokDetector(
-    private val parserFactory: (Int) -> AccessibilityTreeParser = { AccessibilityTreeParser(it) }
+    private val parserFactory: (Int) -> AccessibilityTreeParser = { AccessibilityTreeParser(it) },
+    private val rulesProvider: () -> DetectorRules = { DetectorRules.DEFAULT }
 ) : PlatformDetector {
 
     override fun detect(
@@ -15,23 +17,28 @@ class TikTokDetector(
         screenWidthPx: Int
     ): DetectionData {
         if (root == null) return DetectionData.NOT_DETECTED
+        val rules = rulesProvider()
+        val tt = rules.tiktok
 
-        val hasRootView = root.findAccessibilityNodeInfosByViewId("$packageName:id/view_rootview")
+        val hasRootView = root.findAccessibilityNodeInfosByViewId("$packageName${tt.rootViewSuffix}")
             .orEmpty()
             .any { it.isVisibleToUser }
 
-        val author = visibleText(root, "$packageName:id/title")
-            ?: visibleContentDescription(root, "$packageName:id/title")
-        val caption = visibleText(root, "$packageName:id/desc")
-            ?: visibleContentDescription(root, "$packageName:id/desc")
+        val author = visibleText(root, "$packageName${tt.titleSuffix}")
+            ?: visibleContentDescription(root, "$packageName${tt.titleSuffix}")
+        val caption = visibleText(root, "$packageName${tt.descSuffix}")
+            ?: visibleContentDescription(root, "$packageName${tt.descSuffix}")
 
         if (!hasRootView && author == null && caption == null) {
             val parser = parserFactory(screenWidthPx)
             val tree = parser.parse(root)
-            if (!parser.hasVerticalActionRail(tree)) return DetectionData.NOT_DETECTED
+            if (!parser.hasVerticalActionRail(tree, keywords = rules.keywords.actionKeywords)) {
+                return DetectionData.NOT_DETECTED
+            }
         }
 
-        val isAd = DetectionKeywords.containsAdLabel(caption) || DetectionKeywords.containsAdLabel(author)
+        val isAd = DetectionKeywords.containsAdLabel(caption, rules.keywords) ||
+            DetectionKeywords.containsAdLabel(author, rules.keywords)
         val rawSig = listOfNotNull(author, caption?.take(30)).joinToString("_").trim()
         val videoId = rawSig.takeIf { it.isNotEmpty() }?.let {
             val prefix = if (isAd) "tt_ad" else "tt"

@@ -1,13 +1,16 @@
 package com.evertrail.doomscroll.detector
 
 import android.view.accessibility.AccessibilityNodeInfo
+import com.evertrail.doomscroll.core.config.DetectorRules
 import java.util.ArrayDeque
 
 /**
  * Instagram Reels detector mirroring io.i (case 13) in the decompiled APK.
+ * View IDs & ad keywords are dynamically read from DetectorRules so updates don't need an APK release.
  */
 class InstagramReelsDetector(
-    private val stabilizer: InstagramTwoFieldStabilizer = InstagramTwoFieldStabilizer()
+    private val stabilizer: InstagramTwoFieldStabilizer = InstagramTwoFieldStabilizer(),
+    private val rulesProvider: () -> DetectorRules = { DetectorRules.DEFAULT }
 ) : PlatformDetector {
 
     override fun detect(
@@ -16,34 +19,35 @@ class InstagramReelsDetector(
         screenWidthPx: Int
     ): DetectionData {
         if (root == null) return DetectionData.NOT_DETECTED
+        val rules = rulesProvider()
+        val ig = rules.instagram
 
-        val pagerVisible = root
-            .findAccessibilityNodeInfosByViewId(VIEW_CLIPS_PAGER)
-            .orEmpty()
-            .any { it.isVisibleToUser }
+        val pagerVisible = ig.clipsPagerIds.any { viewId ->
+            root.findAccessibilityNodeInfosByViewId(viewId).orEmpty().any { it.isVisibleToUser }
+        }
         if (!pagerVisible) return DetectionData.NOT_DETECTED
 
-        val commentsOpen = !root.findAccessibilityNodeInfosByViewId(VIEW_COMMENT_INPUT).isNullOrEmpty()
-        val snackbarOpen = !root.findAccessibilityNodeInfosByViewId(VIEW_SNACKBAR).isNullOrEmpty()
-        if (commentsOpen || snackbarOpen) {
+        val panelOpen = ig.panelOpenIds.any { viewId ->
+            !root.findAccessibilityNodeInfosByViewId(viewId).isNullOrEmpty()
+        }
+        if (panelOpen) {
             return DetectionData.PANEL_OPEN
         }
 
-        val mediaNode = root.findAccessibilityNodeInfosByViewId(VIEW_VIDEO_CONTAINER)
-            .orEmpty()
-            .firstOrNull { it.isVisibleToUser }
-            ?: root.findAccessibilityNodeInfosByViewId(VIEW_MEDIA_COMPONENT)
+        val mediaNode = ig.videoContainerIds.firstNotNullOfOrNull { viewId ->
+            root.findAccessibilityNodeInfosByViewId(viewId)
                 .orEmpty()
                 .firstOrNull { it.isVisibleToUser }
-            ?: return DetectionData(isDetected = true)
+        } ?: return DetectionData(isDetected = true)
 
         val videoDesc = mediaNode.contentDescription?.toString()
             ?: return DetectionData(isDetected = true)
 
-        val isAd = videoDesc.startsWith("Sponsored Reel by ") || scanForAdLabel(root)
+        val isAd = videoDesc.startsWith("Sponsored Reel by ") || scanForAdLabel(root, rules)
         val descHash = videoDesc.hashCode().toString()
 
-        val caption = extractCaption(root) ?: return DetectionData(isDetected = true, isAd = isAd)
+        val caption = extractCaption(root, ig.captionComponentIds)
+            ?: return DetectionData(isDetected = true, isAd = isAd)
         val stable = stabilizer.update(descHash, caption)
             ?: return DetectionData(isDetected = true, isAd = isAd)
 
@@ -63,11 +67,15 @@ class InstagramReelsDetector(
 
     fun reset() = stabilizer.reset()
 
-    private fun extractCaption(root: AccessibilityNodeInfo): String? {
-        val captionRoot = root.findAccessibilityNodeInfosByViewId(VIEW_CAPTION_COMPONENT)
-            .orEmpty()
-            .firstOrNull { it.isVisibleToUser }
-            ?: return null
+    private fun extractCaption(
+        root: AccessibilityNodeInfo,
+        captionIds: List<String>
+    ): String? {
+        val captionRoot = captionIds.firstNotNullOfOrNull { viewId ->
+            root.findAccessibilityNodeInfosByViewId(viewId)
+                .orEmpty()
+                .firstOrNull { it.isVisibleToUser }
+        } ?: return null
 
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(captionRoot)
@@ -86,7 +94,7 @@ class InstagramReelsDetector(
         return longest
     }
 
-    private fun scanForAdLabel(root: AccessibilityNodeInfo): Boolean {
+    private fun scanForAdLabel(root: AccessibilityNodeInfo, rules: DetectorRules): Boolean {
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(root)
         var visited = 0
@@ -94,8 +102,8 @@ class InstagramReelsDetector(
             val node = queue.poll() ?: continue
             visited++
             if (node.isVisibleToUser) {
-                if (DetectionKeywords.containsAdLabel(node.text?.toString()) ||
-                    DetectionKeywords.containsAdLabel(node.contentDescription?.toString())
+                if (DetectionKeywords.containsAdLabel(node.text?.toString(), rules.keywords) ||
+                    DetectionKeywords.containsAdLabel(node.contentDescription?.toString(), rules.keywords)
                 ) {
                     return true
                 }
@@ -117,11 +125,5 @@ class InstagramReelsDetector(
 
     companion object {
         private const val MAX_AD_SCAN_NODES = 800
-        private const val VIEW_CLIPS_PAGER = "com.instagram.android:id/clips_viewer_view_pager"
-        private const val VIEW_COMMENT_INPUT = "com.instagram.android:id/layout_comment_thread_edittext"
-        private const val VIEW_SNACKBAR = "com.instagram.android:id/igds_snackbar"
-        private const val VIEW_VIDEO_CONTAINER = "com.instagram.android:id/clips_video_container"
-        private const val VIEW_MEDIA_COMPONENT = "com.instagram.android:id/clips_media_component"
-        private const val VIEW_CAPTION_COMPONENT = "com.instagram.android:id/clips_caption_component"
     }
 }

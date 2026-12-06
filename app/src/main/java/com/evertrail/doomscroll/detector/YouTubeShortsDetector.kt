@@ -2,13 +2,17 @@ package com.evertrail.doomscroll.detector
 
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
+import com.evertrail.doomscroll.core.config.DetectorRules
+import com.evertrail.doomscroll.core.config.YouTubeRules
 import java.util.ArrayDeque
 import java.util.Locale
 
 /**
  * YouTube Shorts detector mirroring bm.i + ReelsAccessibilityService view-id checks.
  */
-class YouTubeShortsDetector : PlatformDetector {
+class YouTubeShortsDetector(
+    private val rulesProvider: () -> DetectorRules = { DetectorRules.DEFAULT }
+) : PlatformDetector {
 
     private data class TextCandidate(
         val text: String,
@@ -22,19 +26,19 @@ class YouTubeShortsDetector : PlatformDetector {
         screenWidthPx: Int
     ): DetectionData {
         if (root == null) return DetectionData.NOT_DETECTED
+        val rules = rulesProvider()
+        val yt = rules.youtube
 
-        val engagementPanelOpen =
-            !root.findAccessibilityNodeInfosByViewId(VIEW_ENGAGEMENT_PANEL).isNullOrEmpty() ||
-                !root.findAccessibilityNodeInfosByViewId(VIEW_BOTTOM_SHEET).isNullOrEmpty()
-        if (engagementPanelOpen) return DetectionData.PANEL_OPEN
+        val panelOpen = yt.panelOpenIds.any { viewId ->
+            !root.findAccessibilityNodeInfosByViewId(viewId).isNullOrEmpty()
+        }
+        if (panelOpen) return DetectionData.PANEL_OPEN
 
-        val reelRoot = root.findAccessibilityNodeInfosByViewId(VIEW_PLAYER_PAGE_CONTENT)
-            .orEmpty()
-            .firstOrNull { it.isVisibleToUser }
-            ?: root.findAccessibilityNodeInfosByViewId(VIEW_REEL_RECYCLER)
+        val reelRoot = yt.reelContainerIds.firstNotNullOfOrNull { viewId ->
+            root.findAccessibilityNodeInfosByViewId(viewId)
                 .orEmpty()
                 .firstOrNull { it.isVisibleToUser }
-            ?: return DetectionData.NOT_DETECTED
+        } ?: return DetectionData.NOT_DETECTED
 
         val candidates = ArrayList<TextCandidate>(64)
         val queue = ArrayDeque<AccessibilityNodeInfo>()
@@ -49,7 +53,9 @@ class YouTubeShortsDetector : PlatformDetector {
             val value = text.ifEmpty { desc }
 
             if (value.isNotEmpty()) {
-                if (DetectionKeywords.isAdCta(value) || DetectionKeywords.containsAdLabel(value)) {
+                if (DetectionKeywords.isAdCta(value, rules.keywords) ||
+                    DetectionKeywords.containsAdLabel(value, rules.keywords)
+                ) {
                     isAd = true
                 }
                 node.getBoundsInScreen(rect)
@@ -71,7 +77,7 @@ class YouTubeShortsDetector : PlatformDetector {
 
         val caption = filtered.firstOrNull { candidate ->
             candidate.text.length > 20 &&
-                !isChromeText(candidate.text) &&
+                !isChromeText(candidate.text, yt) &&
                 (screenWidthPx <= 0 || candidate.widthPx * 3 > screenWidthPx)
         }?.text.orEmpty()
 
@@ -94,37 +100,15 @@ class YouTubeShortsDetector : PlatformDetector {
         )
     }
 
-    private fun isChromeText(raw: String): Boolean {
+    private fun isChromeText(raw: String, yt: YouTubeRules): Boolean {
         val lower = raw.lowercase(Locale.ROOT)
-        if (lower in EXACT_CHROME_STRINGS) return true
-        if (CHROME_CONTAINS.any { lower.contains(it) }) return true
-        if (CHROME_PREFIXES.any { lower.startsWith(it) }) return true
+        if (lower in yt.chromeExact) return true
+        if (yt.chromeContains.any { lower.contains(it) }) return true
+        if (yt.chromePrefixes.any { lower.startsWith(it) }) return true
         return false
     }
 
     companion object {
         private val HANDLE_REGEX = Regex("@([A-Za-z0-9_.\\-]{3,30})")
-        private const val VIEW_REEL_RECYCLER = "com.google.android.youtube:id/reel_recycler"
-        private const val VIEW_PLAYER_PAGE_CONTENT =
-            "com.google.android.youtube:id/reel_player_page_content"
-        private const val VIEW_ENGAGEMENT_PANEL =
-            "com.google.android.youtube:id/app_engagement_panel"
-        private const val VIEW_BOTTOM_SHEET = "com.google.android.youtube:id/design_bottom_sheet"
-
-        private val EXACT_CHROME_STRINGS = setOf(
-            "video progress", "home", "shorts", "library", "you",
-            "create", "search", "more options", "trends", "live"
-        )
-
-        private val CHROME_CONTAINS = listOf(
-            " seconds of ", " second of ", " minutes of ", " minute of ",
-            "content available", "new content is available"
-        )
-
-        private val CHROME_PREFIXES = listOf(
-            "subscriptions", "subscribe", "unsubscribe", "like this video",
-            "dislike", "share this", "view", "remix this", "see more",
-            "go to", "donate", "navigate"
-        )
     }
 }

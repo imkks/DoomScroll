@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-06",
+  "instagram": {
+    "clipsPagerIds": [
+      "com.instagram.android:id/clips_viewer_view_pager"
+    ],
+    "videoContainerIds": [
+      "com.instagram.android:id/clips_video_container",
+      "com.instagram.android:id/clips_media_component"
+    ],
+    "captionComponentIds": [
+      "com.instagram.android:id/clips_caption_component"
+    ],
+    "panelOpenIds": [
+      "com.instagram.android:id/layout_comment_thread_edittext",
+      "com.instagram.android:id/igds_snackbar"
+    ]
+  },
+  "youtube": {
+    "reelContainerIds": [
+      "com.google.android.youtube:id/reel_player_page_content",
+      "com.google.android.youtube:id/reel_recycler"
+    ],
+    "panelOpenIds": [
+      "com.google.android.youtube:id/app_engagement_panel",
+      "com.google.android.youtube:id/design_bottom_sheet"
+    ],
+    "watchPanelScrimIds": [
+      "com.google.android.youtube:id/watch_panel_scrim"
+    ],
+    "chromeExact": [
+      "video progress", "home", "shorts", "library", "you",
+      "create", "search", "more options", "trends", "live"
+    ],
+    "chromeContains": [
+      " seconds of ", " second of ", " minutes of ", " minute of ",
+      "content available", "new content is available"
+    ],
+    "chromePrefixes": [
+      "subscriptions", "subscribe", "unsubscribe", "like this video",
+      "dislike", "share this", "view", "remix this", "see more",
+      "go to", "donate", "navigate"
+    ]
+  },
+  "tiktok": {
+    "rootViewSuffix": ":id/view_rootview",
+    "titleSuffix": ":id/title",
+    "descSuffix": ":id/desc"
+  },
+  "snapchat": {
+    "spotlightContainerIds": [
+      "com.snapchat.android:id/spotlight_container"
+    ],
+    "chromeLabels": [
+      "spotlight", "camera", "chat", "map", "stories", "search",
+      "add friends", "story sent", "more", "play", "share", "comment",
+      "like", "subscribe", "follow", "for you", "explore", "send", "reply"
+    ]
+  },
+  "facebook": {
+    "actionKeywords": [
+      "reactions", "comment", "share", "comments", "shares", "likes"
+    ]
+  },
+  "keywords": {
+    "actionKeywords": [
+      "like", "dislike", "comment", "share", "remix", "try remix",
+      "like button", "view comments", "send", "subscribe", "not interested",
+      "reactions", "save", "more", "comments", "shares", "whatsapp",
+      "navigate to your reels"
+    ],
+    "adLabels": [
+      "sponsored", "ad", "paid partnership"
+    ],
+    "adCtaLabels": [
+      "shop now", "learn more", "sign up", "install", "install now",
+      "book now", "order now", "get offer", "download", "download now",
+      "send message", "send whatsapp message", "contact us", "get quote",
+      "apply now", "see menu", "use app", "play game", "play now",
+      "get directions", "watch more", "watch now", "visit site",
+      "get app", "buy now"
+    ]
+  }
+}

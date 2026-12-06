@@ -33,11 +33,26 @@ class AppPreferences @Inject constructor(
         get() = prefs.getBoolean(KEY_FALLBACK_COUNTER_ENABLED, true)
         set(value) = prefs.edit().putBoolean(KEY_FALLBACK_COUNTER_ENABLED, value).apply()
 
+    var remoteRulesUrl: String
+        get() = prefs.getString(KEY_REMOTE_RULES_URL, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_REMOTE_RULES_URL, value.trim()).apply()
+
+    var remoteRulesEtag: String?
+        get() = prefs.getString(KEY_REMOTE_RULES_ETAG, null)
+        set(value) = prefs.edit().putString(KEY_REMOTE_RULES_ETAG, value).apply()
+
+    var remoteRulesLastSyncMs: Long
+        get() = prefs.getLong(KEY_REMOTE_RULES_LAST_SYNC_MS, 0L)
+        set(value) = prefs.edit().putLong(KEY_REMOTE_RULES_LAST_SYNC_MS, value).apply()
+
     companion object {
         private const val PREFS_NAME = "doomscroll_prefs"
         private const val KEY_COUNTER_HIDDEN_UNTIL = "counter_hidden_until"
         private const val KEY_DAILY_LIMIT_GOAL = "daily_limit_goal"
         private const val KEY_FLOATING_BUBBLE_ENABLED = "floating_bubble_enabled"
         private const val KEY_FALLBACK_COUNTER_ENABLED = "fallback_counter_enabled"
+        private const val KEY_REMOTE_RULES_URL = "remote_rules_url"
+        private const val KEY_REMOTE_RULES_ETAG = "remote_rules_etag"
+        private const val KEY_REMOTE_RULES_LAST_SYNC_MS = "remote_rules_last_sync_ms"
     }
 }

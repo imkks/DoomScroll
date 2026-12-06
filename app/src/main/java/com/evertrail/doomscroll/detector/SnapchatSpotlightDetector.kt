@@ -1,13 +1,15 @@
 package com.evertrail.doomscroll.detector
 
 import android.view.accessibility.AccessibilityNodeInfo
+import com.evertrail.doomscroll.core.config.DetectorRules
 import java.util.Locale
 
 /**
  * Snapchat Spotlight detector mirroring bm.h + ReelsAccessibilityService.smali.
  */
 class SnapchatSpotlightDetector(
-    private val parserFactory: (Int) -> AccessibilityTreeParser = { AccessibilityTreeParser(it) }
+    private val parserFactory: (Int) -> AccessibilityTreeParser = { AccessibilityTreeParser(it) },
+    private val rulesProvider: () -> DetectorRules = { DetectorRules.DEFAULT }
 ) : PlatformDetector {
 
     override fun detect(
@@ -16,14 +18,16 @@ class SnapchatSpotlightDetector(
         screenWidthPx: Int
     ): DetectionData {
         if (root == null) return DetectionData.NOT_DETECTED
+        val rules = rulesProvider()
+        val sc = rules.snapchat
 
-        val spotlightVisible = root.findAccessibilityNodeInfosByViewId(VIEW_SPOTLIGHT_CONTAINER)
-            .orEmpty()
-            .any { it.isVisibleToUser }
+        val spotlightVisible = sc.spotlightContainerIds.any { viewId ->
+            root.findAccessibilityNodeInfosByViewId(viewId).orEmpty().any { it.isVisibleToUser }
+        }
 
         val parser = parserFactory(screenWidthPx)
         val tree = parser.parse(root)
-        val hasActionRail = parser.hasVerticalActionRail(tree)
+        val hasActionRail = parser.hasVerticalActionRail(tree, keywords = rules.keywords.actionKeywords)
 
         if (!spotlightVisible && !hasActionRail) return DetectionData.NOT_DETECTED
 
@@ -35,11 +39,13 @@ class SnapchatSpotlightDetector(
             val label = node.primaryLabel
             if (label.isEmpty()) continue
             val lower = label.lowercase(Locale.ROOT)
-            if (DetectionKeywords.containsAdLabel(label) || DetectionKeywords.isAdCta(label)) {
+            if (DetectionKeywords.containsAdLabel(label, rules.keywords) ||
+                DetectionKeywords.isAdCta(label, rules.keywords)
+            ) {
                 isAd = true
                 continue
             }
-            if (lower in SNAPCHAT_CHROME_LABELS) continue
+            if (lower in sc.chromeLabels) continue
             if (label.length >= 3) {
                 meaningfulLabels.add(label)
             }
@@ -62,16 +68,6 @@ class SnapchatSpotlightDetector(
             isPanelOpen = false,
             isAd = isAd,
             caption = meaningfulLabels.firstOrNull()
-        )
-    }
-
-    companion object {
-        private const val VIEW_SPOTLIGHT_CONTAINER = "com.snapchat.android:id/spotlight_container"
-
-        private val SNAPCHAT_CHROME_LABELS = setOf(
-            "spotlight", "camera", "chat", "map", "stories", "search",
-            "add friends", "story sent", "more", "play", "share", "comment",
-            "like", "subscribe", "follow", "for you", "explore", "send", "reply"
         )
     }
 }
