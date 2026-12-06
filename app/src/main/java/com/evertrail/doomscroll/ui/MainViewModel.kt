@@ -99,6 +99,9 @@ class MainViewModel @Inject constructor(
     private val _bubbleEnabled = MutableStateFlow(appPreferences.floatingBubbleEnabled)
     val bubbleEnabled: StateFlow<Boolean> = _bubbleEnabled.asStateFlow()
 
+    private val _nfcTagPreferred = MutableStateFlow(appPreferences.nfcTagPreferred)
+    val nfcTagPreferred: StateFlow<Boolean> = _nfcTagPreferred.asStateFlow()
+
     private val _permissions = MutableStateFlow(permissionChecker.snapshot())
     val permissions: StateFlow<PermissionSnapshot> = _permissions.asStateFlow()
 
@@ -202,6 +205,20 @@ class MainViewModel @Inject constructor(
         }
     }
 
+    fun applyShieldMode(reelsAllowed: Int, windowMinutes: Long, cooldownMinutes: Long) {
+        viewModelScope.launch {
+            blockingRepository.updateConfig {
+                it.copy(
+                    isBlockEnabled = true,
+                    reelsAllowedCount = reelsAllowed,
+                    reelsAllowedValidForMillis = windowMinutes * 60_000L,
+                    cooldownTimeInMillis = cooldownMinutes * 60_000L
+                )
+            }
+            widgetUpdater.refreshNow()
+        }
+    }
+
     fun adjustAllowedReels(delta: Int) {
         viewModelScope.launch {
             blockingRepository.updateConfig {
@@ -241,6 +258,11 @@ class MainViewModel @Inject constructor(
         }
     }
 
+    fun setDailyGoal(goal: Int) {
+        appPreferences.dailyLimitGoal = goal
+        _dailyGoal.value = appPreferences.dailyLimitGoal
+    }
+
     fun adjustDailyGoal(delta: Int) {
         appPreferences.dailyLimitGoal = appPreferences.dailyLimitGoal + delta
         _dailyGoal.value = appPreferences.dailyLimitGoal
@@ -249,6 +271,11 @@ class MainViewModel @Inject constructor(
     fun toggleBubbleEnabled(enabled: Boolean) {
         appPreferences.floatingBubbleEnabled = enabled
         _bubbleEnabled.value = enabled
+    }
+
+    fun toggleNfcTagPreferred(enabled: Boolean) {
+        appPreferences.nfcTagPreferred = enabled
+        _nfcTagPreferred.value = enabled
     }
 
     fun addBedtimeSchedule() {

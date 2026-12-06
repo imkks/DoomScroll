@@ -122,33 +122,37 @@ class RoastMemeMediaCache(
         target
     }
 
-    suspend fun loadDrawable(
-        meme: RoastMeme?,
-        fallbackMood: MascotMood = MascotMood.JUDGING
-    ): Drawable? = withContext(Dispatchers.IO) {
+    /**
+     * Attempts to load & decode ONLY the target meme's remote/asset WebP without falling back.
+     * Used by the 4000ms preload gate so callers know whether the real meme loaded before committing.
+     */
+    suspend fun loadMemeDrawableStrict(meme: RoastMeme?): Drawable? = withContext(Dispatchers.IO) {
         val url = meme?.url?.trim().orEmpty()
-
-        // 1. Remote HTTPS GIF / WebP via local LRU cache (e.g. roast_gifs.json Tenor WebPs)
         if (meme != null && url.startsWith("https://", ignoreCase = true)) {
             val file = resolveCachedFile(meme)
             if (file != null) {
                 val decoded = decodeFileDrawable(file)
                 if (decoded != null) return@withContext decoded
-                // Delete corrupt cached file so next attempt re-downloads cleanly
                 runCatching { file.delete() }
             }
         }
-
-        // 2. Bundled asset:// animated WebP clip
         if (url.startsWith(ASSET_PREFIX, ignoreCase = true)) {
             val assetPath = url.removePrefix(ASSET_PREFIX)
             val decoded = decodeAssetDrawable(assetPath)
             if (decoded != null) return@withContext decoded
         }
-
-        // 3. Guaranteed offline animated mascot WebP fallback
-        decodeAssetDrawable(fallbackAssetFor(fallbackMood))
+        null
     }
+
+    suspend fun loadFallbackDrawable(fallbackMood: MascotMood = MascotMood.JUDGING): Drawable? =
+        withContext(Dispatchers.IO) {
+            decodeAssetDrawable(fallbackAssetFor(fallbackMood))
+        }
+
+    suspend fun loadDrawable(
+        meme: RoastMeme?,
+        fallbackMood: MascotMood = MascotMood.JUDGING
+    ): Drawable? = loadMemeDrawableStrict(meme) ?: loadFallbackDrawable(fallbackMood)
 
     suspend fun prewarm(memes: List<RoastMeme>, maxCount: Int = 4) = withContext(Dispatchers.IO) {
         memes.asSequence()

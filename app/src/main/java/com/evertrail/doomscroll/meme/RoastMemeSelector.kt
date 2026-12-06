@@ -46,6 +46,16 @@ class RoastMemeSelector @Inject constructor(
         }
     }
 
+    /**
+     * Commits a previously peeked meme after its animated WebP successfully decoded
+     * within the preload timeout (mirrors `sj.x.b()` -> preload -> `sj.x.a()`).
+     */
+    fun commitPeeked() {
+        synchronized(lock) {
+            appPreferences.roastShownCount = appPreferences.roastShownCount.coerceAtLeast(0L) + 1L
+        }
+    }
+
     private fun pickForShownCount(
         shownCount: Long,
         todayCount: Int,

@@ -49,12 +49,27 @@ import com.evertrail.doomscroll.lock.D1LockController
 import com.evertrail.doomscroll.ui.components.ObsidianCard
 import com.evertrail.doomscroll.ui.theme.ObsidianColors
 
+private data class ShieldPreset(
+    val name: String,
+    val subtitle: String,
+    val reelsAllowed: Int,
+    val windowMinutes: Long,
+    val cooldownMinutes: Long
+)
+
+private val SHIELD_PRESETS = listOf(
+    ShieldPreset("Strict", "10 reels · 30m lock", reelsAllowed = 10, windowMinutes = 30L, cooldownMinutes = 30L),
+    ShieldPreset("Balanced", "20 reels · 30m lock", reelsAllowed = 20, windowMinutes = 60L, cooldownMinutes = 30L),
+    ShieldPreset("Chill", "35 reels · 15m lock", reelsAllowed = 35, windowMinutes = 60L, cooldownMinutes = 15L)
+)
+
 @Composable
 fun BlockScreen(
     blockingConfig: UserBlockingConfigEntity,
     blockUiState: BlockUiState,
     lockSchedules: List<LockScheduleEntity>,
     onToggleBlocking: (Boolean) -> Unit,
+    onApplyShieldMode: (reelsAllowed: Int, windowMinutes: Long, cooldownMinutes: Long) -> Unit,
     onAdjustAllowedReels: (Int) -> Unit,
     onAdjustWindowMinutes: (Long) -> Unit,
     onAdjustCooldownMinutes: (Long) -> Unit,
@@ -67,9 +82,13 @@ fun BlockScreen(
     onToggleSchedule: (LockScheduleEntity, Boolean) -> Unit,
     onDeleteSchedule: (Long) -> Unit
 ) {
-    var selectedHardBlockMin by remember { mutableLongStateOf(15L) }
+    var selectedHardBlockMin by remember { mutableLongStateOf(30L) }
+    var showCustomRules by remember { mutableStateOf(false) }
     var showAddScheduleDialog by remember { mutableStateOf(false) }
     val isHardBlocked = blockUiState.status == BlockStatus.BLOCK_ACTIVE
+
+    val currentWindowMin = blockingConfig.reelsAllowedValidForMillis / 60_000L
+    val currentCooldownMin = blockingConfig.cooldownTimeInMillis / 60_000L
 
     Column(
         modifier = Modifier
@@ -118,7 +137,7 @@ fun BlockScreen(
             }
         }
 
-        // Instant Hard Lock Card
+        // Instant Hard Lock Card — 3 crisp choices (30m default, 1h, 2h)
         ObsidianCard(
             accentBorder = ObsidianColors.Crimson.copy(alpha = 0.42f),
             backgroundColor = Color(0xFF140D11)
@@ -162,7 +181,7 @@ fun BlockScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf(15L to "15m", 30L to "30m", 60L to "1h", 120L to "2h").forEach { (mins, label) ->
+                    listOf(30L to "30m", 60L to "1h", 120L to "2h").forEach { (mins, label) ->
                         val selected = selectedHardBlockMin == mins
                         Box(
                             modifier = Modifier
@@ -209,31 +228,103 @@ fun BlockScreen(
             }
         }
 
-        // Session Auto-Limit Card
+        // Auto-Limit — 3 one-tap Shield Modes (replaces 6 manual stepper buttons)
         ObsidianCard {
-            Text(
-                text = "Auto-Limit",
-                style = MaterialTheme.typography.titleLarge,
-                color = ObsidianColors.TextPrimary
-            )
-            StepperRow(
-                title = "Block after",
-                valueText = "${blockingConfig.reelsAllowedCount} reels",
-                onDecrement = { onAdjustAllowedReels(-5) },
-                onIncrement = { onAdjustAllowedReels(+5) }
-            )
-            StepperRow(
-                title = "Rolling window",
-                valueText = "${blockingConfig.reelsAllowedValidForMillis / 60_000} min",
-                onDecrement = { onAdjustWindowMinutes(-15L) },
-                onIncrement = { onAdjustWindowMinutes(+15L) }
-            )
-            StepperRow(
-                title = "Cooldown lock",
-                valueText = "${blockingConfig.cooldownTimeInMillis / 60_000} min",
-                onDecrement = { onAdjustCooldownMinutes(-15L) },
-                onIncrement = { onAdjustCooldownMinutes(+15L) }
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Shield Intensity",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = ObsidianColors.TextPrimary
+                )
+                Text(
+                    text = if (showCustomRules) "Hide custom" else "Custom ▾",
+                    fontSize = 12.sp,
+                    color = ObsidianColors.TextSecondary,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable { showCustomRules = !showCustomRules }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SHIELD_PRESETS.forEach { preset ->
+                    val isSelected = blockingConfig.reelsAllowedCount == preset.reelsAllowed &&
+                        currentWindowMin == preset.windowMinutes &&
+                        currentCooldownMin == preset.cooldownMinutes
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (isSelected) ObsidianColors.MintDim else ObsidianColors.Surface2)
+                            .border(
+                                1.dp,
+                                if (isSelected) ObsidianColors.Mint else ObsidianColors.Hairline,
+                                RoundedCornerShape(16.dp)
+                            )
+                            .clickable {
+                                onApplyShieldMode(
+                                    preset.reelsAllowed,
+                                    preset.windowMinutes,
+                                    preset.cooldownMinutes
+                                )
+                            }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = preset.name,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = ObsidianColors.TextPrimary
+                            )
+                            Text(
+                                text = preset.subtitle,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                color = if (isSelected) ObsidianColors.Mint else ObsidianColors.TextSecondary
+                            )
+                        }
+                        if (isSelected) {
+                            Text(
+                                text = "ACTIVE",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = ObsidianColors.Mint
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (showCustomRules) {
+                HorizontalDivider(color = ObsidianColors.Hairline)
+                StepperRow(
+                    title = "Block after",
+                    valueText = "${blockingConfig.reelsAllowedCount} reels",
+                    onDecrement = { onAdjustAllowedReels(-5) },
+                    onIncrement = { onAdjustAllowedReels(+5) }
+                )
+                StepperRow(
+                    title = "Rolling window",
+                    valueText = "${currentWindowMin}m",
+                    onDecrement = { onAdjustWindowMinutes(-15L) },
+                    onIncrement = { onAdjustWindowMinutes(+15L) }
+                )
+                StepperRow(
+                    title = "Cooldown lock",
+                    valueText = "${currentCooldownMin}m",
+                    onDecrement = { onAdjustCooldownMinutes(-15L) },
+                    onIncrement = { onAdjustCooldownMinutes(+15L) }
+                )
+            }
         }
 
         // Scheduled Locks
@@ -323,6 +414,7 @@ fun BlockScreen(
     }
 
     if (showAddScheduleDialog) {
+        var showCustomForm by remember { mutableStateOf(false) }
         var customLabel by remember { mutableStateOf("Study Lock") }
         var startHour by remember { mutableIntStateOf(21) }
         var endHour by remember { mutableIntStateOf(23) }
@@ -347,45 +439,53 @@ fun BlockScreen(
                         onAddOneHourSchedule()
                         showAddScheduleDialog = false
                     }
-                    HorizontalDivider(color = ObsidianColors.Hairline)
+
                     Text(
-                        text = "CUSTOM WINDOW",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
-                        color = ObsidianColors.TextMuted
+                        text = if (showCustomForm) "Hide custom hours" else "+ Custom hours",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ObsidianColors.Mint,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { showCustomForm = !showCustomForm }
+                            .padding(vertical = 6.dp)
                     )
-                    OutlinedTextField(
-                        value = customLabel,
-                        onValueChange = { customLabel = it },
-                        label = { Text("Label") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    StepperRow(
-                        title = "Start",
-                        valueText = "%02d:00".format(startHour),
-                        onDecrement = { startHour = (startHour + 23) % 24 },
-                        onIncrement = { startHour = (startHour + 1) % 24 }
-                    )
-                    StepperRow(
-                        title = "End",
-                        valueText = "%02d:00".format(endHour),
-                        onDecrement = { endHour = (endHour + 23) % 24 },
-                        onIncrement = { endHour = (endHour + 1) % 24 }
-                    )
-                    Button(
-                        onClick = {
-                            onAddCustomSchedule(customLabel.trim(), startHour * 60, endHour * 60)
-                            showAddScheduleDialog = false
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = ObsidianColors.Mint,
-                            contentColor = Color(0xFF041C11)
+
+                    if (showCustomForm) {
+                        HorizontalDivider(color = ObsidianColors.Hairline)
+                        OutlinedTextField(
+                            value = customLabel,
+                            onValueChange = { customLabel = it },
+                            label = { Text("Label") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
                         )
-                    ) {
-                        Text("Save Custom Lock", fontWeight = FontWeight.Bold)
+                        StepperRow(
+                            title = "Start",
+                            valueText = "%02d:00".format(startHour),
+                            onDecrement = { startHour = (startHour + 23) % 24 },
+                            onIncrement = { startHour = (startHour + 1) % 24 }
+                        )
+                        StepperRow(
+                            title = "End",
+                            valueText = "%02d:00".format(endHour),
+                            onDecrement = { endHour = (endHour + 23) % 24 },
+                            onIncrement = { endHour = (endHour + 1) % 24 }
+                        )
+                        Button(
+                            onClick = {
+                                onAddCustomSchedule(customLabel.trim(), startHour * 60, endHour * 60)
+                                showAddScheduleDialog = false
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ObsidianColors.Mint,
+                                contentColor = Color(0xFF041C11)
+                            )
+                        ) {
+                            Text("Save Custom Lock", fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             },
@@ -452,26 +552,25 @@ private fun CircleStepButton(symbol: String, onClick: () -> Unit) {
         Text(
             text = symbol,
             color = ObsidianColors.TextPrimary,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Bold,
+            fontSize = 16.sp
         )
     }
 }
 
 @Composable
-private fun SchedulePresetRow(title: String, time: String, onClick: () -> Unit) {
+private fun SchedulePresetRow(title: String, hours: String, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .background(ObsidianColors.Surface2)
-            .border(1.dp, ObsidianColors.Hairline, RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(title, color = ObsidianColors.TextPrimary, fontWeight = FontWeight.SemiBold)
-        Text(time, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = ObsidianColors.Mint)
+        Text(title, color = ObsidianColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        Text(hours, fontFamily = FontFamily.Monospace, color = ObsidianColors.Mint, fontSize = 12.sp)
     }
 }

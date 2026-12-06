@@ -197,18 +197,31 @@ fun OnboardingScreen(
             }
 
             else -> {
-                val coreReady = permissions.accessibilityEnabled && permissions.overlayGranted
+                val allReady = permissions.accessibilityEnabled &&
+                    permissions.overlayGranted &&
+                    permissions.notificationsGranted
+
+                val (ctaLabel, ctaAction) = when {
+                    !permissions.accessibilityEnabled -> "Enable Reel Detection →" to onGrantAccessibility
+                    !permissions.overlayGranted -> "Allow Floating Mascot →" to onGrantOverlay
+                    !permissions.notificationsGranted -> "Allow Binge Alerts →" to onGrantNotifications
+                    else -> "Enter DoomScroll" to {
+                        val sessionCap = (chosenGoal / 2).coerceIn(10, 30)
+                        onComplete(chosenGoal, sessionCap)
+                    }
+                }
+
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     DoomMascotHero(
-                        mood = if (coreReady) MascotMood.FRESH else MascotMood.JUDGING,
+                        mood = if (allReady) MascotMood.FRESH else MascotMood.JUDGING,
                         size = 124.dp
                     )
                     Text(
-                        text = if (coreReady) "Shield armed." else "Arm your shield.",
+                        text = if (allReady) "Shield armed." else "Arm your shield.",
                         style = MaterialTheme.typography.headlineLarge,
                         color = ObsidianColors.TextPrimary,
                         textAlign = TextAlign.Center
@@ -222,49 +235,73 @@ fun OnboardingScreen(
 
                     Spacer(modifier = Modifier.height(4.dp))
 
-                    OnboardingPermCard(
-                        title = "Reel Detection & Blocking",
-                        subtitle = "Enable Accessibility Service",
+                    // Live guided checklist — highlights the single next step
+                    val nextIndex = when {
+                        !permissions.accessibilityEnabled -> 0
+                        !permissions.overlayGranted -> 1
+                        !permissions.notificationsGranted -> 2
+                        else -> 3
+                    }
+
+                    OnboardingStepRow(
+                        title = "1. Reel Detection & Blocking",
+                        subtitle = "Accessibility Service",
                         granted = permissions.accessibilityEnabled,
+                        isNext = nextIndex == 0,
                         onClick = onGrantAccessibility
                     )
-                    OnboardingPermCard(
-                        title = "Mascot Counter & Lock Screen",
-                        subtitle = "Allow Draw Over Apps",
+                    OnboardingStepRow(
+                        title = "2. Mascot Counter & Lock Screen",
+                        subtitle = "Draw Over Apps",
                         granted = permissions.overlayGranted,
+                        isNext = nextIndex == 1,
                         onClick = onGrantOverlay
                     )
-                    OnboardingPermCard(
-                        title = "Binge Alerts",
-                        subtitle = "Allow Notifications",
+                    OnboardingStepRow(
+                        title = "3. Binge Alerts",
+                        subtitle = "Notifications",
                         granted = permissions.notificationsGranted,
+                        isNext = nextIndex == 2,
                         onClick = onGrantNotifications
                     )
                 }
 
+                // Single guided bottom CTA (no deciding which card to tap)
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Button(
-                        onClick = {
-                            val sessionCap = (chosenGoal / 2).coerceIn(10, 30)
-                            onComplete(chosenGoal, sessionCap)
-                        },
+                        onClick = ctaAction,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(56.dp),
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (coreReady) ObsidianColors.Mint else Color(0xFFF5F7FA),
+                            containerColor = ObsidianColors.Mint,
                             contentColor = Color(0xFF041C11)
                         )
                     ) {
                         Text(
-                            text = if (coreReady) "Enter DoomScroll" else "Continue to App",
+                            text = ctaLabel,
                             fontWeight = FontWeight.Bold,
                             fontSize = 16.sp
+                        )
+                    }
+
+                    if (!allReady) {
+                        Text(
+                            text = "Skip for now",
+                            fontSize = 12.sp,
+                            color = ObsidianColors.TextMuted,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable {
+                                    val sessionCap = (chosenGoal / 2).coerceIn(10, 30)
+                                    onComplete(chosenGoal, sessionCap)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
                         )
                     }
                 }
@@ -274,22 +311,24 @@ fun OnboardingScreen(
 }
 
 @Composable
-private fun OnboardingPermCard(
+private fun OnboardingStepRow(
     title: String,
     subtitle: String,
     granted: Boolean,
+    isNext: Boolean,
     onClick: () -> Unit
 ) {
+    val borderColor = when {
+        granted -> ObsidianColors.Mint.copy(alpha = 0.45f)
+        isNext -> ObsidianColors.Amber.copy(alpha = 0.6f)
+        else -> ObsidianColors.Hairline
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
             .background(ObsidianColors.Surface1)
-            .border(
-                1.dp,
-                if (granted) ObsidianColors.Mint.copy(alpha = 0.45f) else ObsidianColors.Hairline,
-                RoundedCornerShape(18.dp)
-            )
+            .border(1.dp, borderColor, RoundedCornerShape(18.dp))
             .clickable(enabled = !granted, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -299,19 +338,20 @@ private fun OnboardingPermCard(
             Text(title, color = ObsidianColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
             Text(subtitle, color = ObsidianColors.TextSecondary, fontSize = 12.sp)
         }
-        Box(
-            modifier = Modifier
-                .clip(CircleShape)
-                .background(if (granted) ObsidianColors.MintDim else ObsidianColors.AmberDim)
-                .padding(horizontal = 12.dp, vertical = 6.dp)
-        ) {
-            Text(
-                text = if (granted) "ARMED" else "ENABLE",
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (granted) ObsidianColors.Mint else ObsidianColors.Amber
-            )
-        }
+        Text(
+            text = when {
+                granted -> "✓"
+                isNext -> "NEXT"
+                else -> "PENDING"
+            },
+            fontFamily = FontFamily.Monospace,
+            fontSize = if (granted) 16.sp else 10.sp,
+            fontWeight = FontWeight.Bold,
+            color = when {
+                granted -> ObsidianColors.Mint
+                isNext -> ObsidianColors.Amber
+                else -> ObsidianColors.TextMuted
+            }
+        )
     }
 }

@@ -6,17 +6,12 @@ import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,15 +22,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -47,24 +38,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
-import com.evertrail.doomscroll.blocking.challenge.ChallengeProgress
-import com.evertrail.doomscroll.blocking.challenge.ChallengeProgressEvaluator
-import com.evertrail.doomscroll.blocking.challenge.SensorChallengeTracker
-import com.evertrail.doomscroll.blocking.challenge.UnlockChallenge
+import com.evertrail.doomscroll.blocking.challenge.UnlockChallengeSelector
 import com.evertrail.doomscroll.blocking.nfc.NfcGateEvent
 import com.evertrail.doomscroll.blocking.nfc.NfcGateReader
 import com.evertrail.doomscroll.blocking.nfc.NfcHardwareState
 import com.evertrail.doomscroll.core.config.BlockingDefaults
+import com.evertrail.doomscroll.core.data.prefs.AppPreferences
 import com.evertrail.doomscroll.counter.AccessibilityAction
 import com.evertrail.doomscroll.counter.AccessibilityActionBus
 import com.evertrail.doomscroll.detector.TargetApps
@@ -73,7 +58,6 @@ import com.evertrail.doomscroll.meme.RoastMemePick
 import com.evertrail.doomscroll.meme.RoastMemeSelector
 import com.evertrail.doomscroll.ui.components.AnimatedRoastMedia
 import com.evertrail.doomscroll.ui.components.MascotMood
-import com.evertrail.doomscroll.ui.components.ObsidianCard
 import com.evertrail.doomscroll.ui.theme.ObsidianColors
 import com.evertrail.doomscroll.ui.theme.ObsidianTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -81,14 +65,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-private enum class PendingGateAction {
-    PAUSE_FIVE_MIN,
-    DISABLE_BLOCKING
-}
-
 /**
- * Ruthless full-screen Obsidian Sanctuary blocking overlay with melting mascot hero,
- * language-matched roast, effortless Exit CTA, and high-friction NFC / physical unlock gate.
+ * Ruthless full-screen Obsidian Sanctuary blocking overlay:
+ * - Animated roast WebP + countdown timer
+ * - Single effortless primary exit CTA ("← Leave Instagram / YouTube")
+ * - Single low-prominence "Need 5 more minutes?" link opening a zero-decision,
+ *   auto-assigned Unlock Gate (never dumps a 7-chip wall or a "Turn off shield" sabotage button).
  */
 @AndroidEntryPoint
 class BlockReelsOverlayActivity : ComponentActivity() {
@@ -108,12 +90,18 @@ class BlockReelsOverlayActivity : ComponentActivity() {
     @Inject
     lateinit var mediaSilencer: MediaSilencer
 
+    @Inject
+    lateinit var challengeSelector: UnlockChallengeSelector
+
+    @Inject
+    lateinit var appPreferences: AppPreferences
+
     private lateinit var nfcGateReader: NfcGateReader
 
     private val sourceAppIdState = mutableStateOf("")
     private val decisionState = mutableStateOf(BlockDecision.SHOW_REELS_EXHAUSTED)
     private val nfcHardwareState = mutableStateOf(NfcHardwareState.NO_HARDWARE)
-    private val pendingGateAction = mutableStateOf<PendingGateAction?>(null)
+    private val showUnlockGateState = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -126,7 +114,9 @@ class BlockReelsOverlayActivity : ComponentActivity() {
                     when (event) {
                         is NfcGateEvent.StateChanged -> nfcHardwareState.value = event.state
                         NfcGateEvent.TagDiscovered -> {
-                            pendingGateAction.value?.let { executeGateAction(it) }
+                            if (showUnlockGateState.value && appPreferences.nfcTagPreferred) {
+                                grantTemporaryPause()
+                            }
                         }
                     }
                 }
@@ -135,8 +125,8 @@ class BlockReelsOverlayActivity : ComponentActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (pendingGateAction.value != null) {
-                    pendingGateAction.value = null
+                if (showUnlockGateState.value) {
+                    showUnlockGateState.value = false
                 } else {
                     leaveTargetApp()
                 }
@@ -149,14 +139,16 @@ class BlockReelsOverlayActivity : ComponentActivity() {
                     sourceAppId = sourceAppIdState.value,
                     decision = decisionState.value,
                     nfcState = nfcHardwareState.value,
-                    pendingGateAction = pendingGateAction.value,
+                    nfcPreferred = appPreferences.nfcTagPreferred,
+                    showUnlockGate = showUnlockGateState.value,
                     blockEngine = blockEngine,
                     roastMemeSelector = roastMemeSelector,
                     roastMemeMediaCache = roastMemeMediaCache,
+                    challengeSelector = challengeSelector,
                     onLeaveApp = ::leaveTargetApp,
-                    onRequestGate = { action -> pendingGateAction.value = action },
-                    onCancelGate = { pendingGateAction.value = null },
-                    onGateVerified = { action -> executeGateAction(action) }
+                    onRequestPauseGate = { showUnlockGateState.value = true },
+                    onCancelGate = { showUnlockGateState.value = false },
+                    onGateVerified = ::grantTemporaryPause
                 )
             }
         }
@@ -199,19 +191,12 @@ class BlockReelsOverlayActivity : ComponentActivity() {
             ?: BlockDecision.SHOW_REELS_EXHAUSTED
     }
 
-    private fun executeGateAction(action: PendingGateAction) {
-        pendingGateAction.value = null
+    private fun grantTemporaryPause() {
+        showUnlockGateState.value = false
         mediaSilencer.releaseFocus(this)
         lifecycleScope.launch {
-            when (action) {
-                PendingGateAction.PAUSE_FIVE_MIN -> {
-                    blockEngine.pauseBlocking(TEMP_PAUSE_DURATION_MS)
-                    accessibilityActionBus.emit(AccessibilityAction.PLAY_MEDIA)
-                }
-                PendingGateAction.DISABLE_BLOCKING -> {
-                    blockEngine.disableBlocking()
-                }
-            }
+            blockEngine.pauseBlocking(TEMP_PAUSE_DURATION_MS)
+            accessibilityActionBus.emit(AccessibilityAction.PLAY_MEDIA)
             finish()
         }
     }
@@ -259,14 +244,16 @@ private fun BlockOverlayContent(
     sourceAppId: String,
     decision: BlockDecision,
     nfcState: NfcHardwareState,
-    pendingGateAction: PendingGateAction?,
+    nfcPreferred: Boolean,
+    showUnlockGate: Boolean,
     blockEngine: BlockEngine,
     roastMemeSelector: RoastMemeSelector,
     roastMemeMediaCache: RoastMemeMediaCache,
+    challengeSelector: UnlockChallengeSelector,
     onLeaveApp: () -> Unit,
-    onRequestGate: (PendingGateAction) -> Unit,
+    onRequestPauseGate: () -> Unit,
     onCancelGate: () -> Unit,
-    onGateVerified: (PendingGateAction) -> Unit
+    onGateVerified: () -> Unit
 ) {
     var uiState by remember { mutableStateOf(BlockUiState()) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -309,14 +296,16 @@ private fun BlockOverlayContent(
             .navigationBarsPadding()
             .padding(horizontal = 24.dp, vertical = 20.dp)
     ) {
-        if (pendingGateAction != null) {
+        if (showUnlockGate) {
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
-                UnlockGatePanel(
+                SmartUnlockGateCard(
                     nfcState = nfcState,
-                    onVerified = { onGateVerified(pendingGateAction) },
+                    nfcPreferred = nfcPreferred,
+                    challengeSelector = challengeSelector,
+                    onVerified = onGateVerified,
                     onCancel = onCancelGate
                 )
             }
@@ -337,10 +326,7 @@ private fun BlockOverlayContent(
                         fallbackMood = MascotMood.MELTING,
                         mediaCache = roastMemeMediaCache,
                         modifier = Modifier.size(width = 236.dp, height = 186.dp),
-                        accentColor = ObsidianColors.Crimson,
-                        onClick = {
-                            roastPick = roastMemeSelector.consumeNext(uiState.totalReelsToday)
-                        }
+                        accentColor = ObsidianColors.Crimson
                     )
 
                     Text(
@@ -407,256 +393,17 @@ private fun BlockOverlayContent(
                     }
                 }
 
-                // Deliberately low-prominence emergency unlock links
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = "I'm weak — pause ${BlockingDefaults.BLOCK_TEMP_PAUSE_MINUTES}m (unlock gate)",
-                        fontSize = 12.sp,
-                        color = ObsidianColors.TextMuted,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable { onRequestGate(PendingGateAction.PAUSE_FIVE_MIN) }
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                    )
-                    Text(
-                        text = "Turn off shield",
-                        fontSize = 11.sp,
-                        color = ObsidianColors.TextMuted.copy(alpha = 0.65f),
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable { onRequestGate(PendingGateAction.DISABLE_BLOCKING) }
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun UnlockGatePanel(
-    nfcState: NfcHardwareState,
-    onVerified: () -> Unit,
-    onCancel: () -> Unit
-) {
-    val context = LocalContext.current
-    val defaultChallenge = if (nfcState == NfcHardwareState.READY) {
-        UnlockChallenge.NFC
-    } else {
-        UnlockChallenge.THUMB_DETOX
-    }
-    var selected by remember(nfcState) { mutableStateOf(defaultChallenge) }
-    val evaluator = remember(selected) { ChallengeProgressEvaluator(selected) }
-    var progress by remember(selected) { mutableStateOf(ChallengeProgress(selected)) }
-    var sensorAvailable by remember(selected) { mutableStateOf(true) }
-
-    DisposableEffect(selected) {
-        val isSensorChallenge = selected in setOf(
-            UnlockChallenge.PHONE_JAIL,
-            UnlockChallenge.FOREHEAD_SCAN,
-            UnlockChallenge.WALK_STEPS,
-            UnlockChallenge.JUMP_COUNT
-        )
-        if (!isSensorChallenge) {
-            sensorAvailable = true
-            onDispose { }
-        } else {
-            val tracker = SensorChallengeTracker(
-                context = context,
-                challenge = selected,
-                evaluator = evaluator,
-                onProgress = { progress = it }
-            )
-            sensorAvailable = tracker.start()
-            onDispose { tracker.stop() }
-        }
-    }
-
-    LaunchedEffect(selected) {
-        while (true) {
-            val updated = evaluator.currentProgress(System.currentTimeMillis())
-            progress = updated
-            if (updated.isCompleted) {
-                onVerified()
-                break
-            }
-            delay(120L)
-        }
-    }
-
-    ObsidianCard(accentBorder = ObsidianColors.HairlineStrong) {
-        Text(
-            text = "Unlock Gate",
-            style = MaterialTheme.typography.titleLarge,
-            color = ObsidianColors.TextPrimary
-        )
-
-        val availableOptions = if (nfcState == NfcHardwareState.READY) {
-            UnlockChallenge.entries
-        } else {
-            UnlockChallenge.PHYSICAL_FALLBACKS
-        }
-
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            availableOptions.forEach { option ->
-                val isSelected = selected == option
-                Box(
+                // Single quiet bypass link — no "Turn off shield" sabotage button
+                Text(
+                    text = "Need ${BlockingDefaults.BLOCK_TEMP_PAUSE_MINUTES} more minutes?",
+                    fontSize = 12.sp,
+                    color = ObsidianColors.TextMuted,
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(if (isSelected) ObsidianColors.Mint else ObsidianColors.Surface2)
-                        .border(
-                            1.dp,
-                            if (isSelected) ObsidianColors.Mint else ObsidianColors.Hairline,
-                            CircleShape
-                        )
-                        .clickable { selected = option }
-                        .padding(horizontal = 12.dp, vertical = 7.dp)
-                ) {
-                    Text(
-                        text = option.title,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (isSelected) Color(0xFF041C11) else ObsidianColors.TextSecondary
-                    )
-                }
-            }
-        }
-
-        Text(
-            text = selected.instructions,
-            style = MaterialTheme.typography.bodyMedium,
-            color = ObsidianColors.TextSecondary
-        )
-
-        if (!sensorAvailable) {
-            Text(
-                text = "Sensor unavailable on this device. Pick another gate.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = ObsidianColors.Crimson
-            )
-        }
-
-        when (selected) {
-            UnlockChallenge.THUMB_DETOX -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(136.dp)
-                            .clip(CircleShape)
-                            .background(ObsidianColors.Surface2)
-                            .pointerInput(selected) {
-                                awaitPointerEventScope {
-                                    while (true) {
-                                        awaitFirstDown()
-                                        evaluator.onThumbHoldState(true, System.currentTimeMillis())
-                                        waitForUpOrCancellation()
-                                        evaluator.onThumbHoldState(false, System.currentTimeMillis())
-                                    }
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Canvas(modifier = Modifier.fillMaxSize().padding(6.dp)) {
-                            drawArc(
-                                color = Color(0x22FFFFFF),
-                                startAngle = -90f,
-                                sweepAngle = 360f,
-                                useCenter = false,
-                                style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
-                            )
-                            drawArc(
-                                color = ObsidianColors.Mint,
-                                startAngle = -90f,
-                                sweepAngle = 360f * progress.fraction,
-                                useCenter = false,
-                                style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
-                            )
-                        }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = "HOLD",
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = ObsidianColors.Mint
-                            )
-                            Text(
-                                text = "${progress.currentUnits}/${progress.targetUnits}s",
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
-                                color = ObsidianColors.TextSecondary
-                            )
-                        }
-                    }
-                }
-            }
-            UnlockChallenge.SCROLL -> {
-                LinearProgressIndicator(
-                    progress = { progress.fraction },
-                    modifier = Modifier.fillMaxWidth().clip(CircleShape),
-                    color = ObsidianColors.Mint,
-                    trackColor = ObsidianColors.Surface2
-                )
-                Button(
-                    onClick = {
-                        val updated = evaluator.onManualStep(System.currentTimeMillis())
-                        progress = updated
-                        if (updated.isCompleted) onVerified()
-                    },
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = ObsidianColors.Mint,
-                        contentColor = Color(0xFF041C11)
-                    )
-                ) {
-                    Text(
-                        "Tap (${progress.currentUnits}/${progress.targetUnits})",
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-            UnlockChallenge.NFC -> {
-                Text(
-                    text = "NFC Status: $nfcState • Tap your physical tag now",
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
-                    color = ObsidianColors.Mint
+                        .clickable(onClick = onRequestPauseGate)
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
                 )
             }
-            else -> {
-                LinearProgressIndicator(
-                    progress = { progress.fraction },
-                    modifier = Modifier.fillMaxWidth().clip(CircleShape),
-                    color = ObsidianColors.Mint,
-                    trackColor = ObsidianColors.Surface2
-                )
-                Text(
-                    text = "${progress.currentUnits} / ${progress.targetUnits}",
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
-                    color = ObsidianColors.TextSecondary
-                )
-            }
-        }
-
-        TextButton(
-            onClick = onCancel,
-            modifier = Modifier.align(Alignment.End)
-        ) {
-            Text("Go back", color = ObsidianColors.TextSecondary)
         }
     }
 }

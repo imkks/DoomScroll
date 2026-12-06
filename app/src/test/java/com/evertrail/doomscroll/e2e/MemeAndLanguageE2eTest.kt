@@ -10,6 +10,7 @@ import com.evertrail.doomscroll.meme.MediaDownloadTransport
 import com.evertrail.doomscroll.meme.MemeLanguage
 import com.evertrail.doomscroll.meme.MemeLanguageDetector
 import com.evertrail.doomscroll.meme.MemeLanguageVoter
+import com.evertrail.doomscroll.meme.MilestoneTrigger
 import com.evertrail.doomscroll.meme.RoastMeme
 import com.evertrail.doomscroll.meme.RoastMemeCatalogFetcher
 import com.evertrail.doomscroll.meme.RoastMemeCatalogStore
@@ -229,17 +230,63 @@ class MemeAndLanguageE2eTest {
             assertThat(pool.first().url).endsWith(".webp")
         }
 
-        // 2. Milestone evaluator triggers every 10 reels without duplicate firing and resets on new day
-        val evaluator = RoastMilestoneEvaluator(interval = 10)
-        assertThat(evaluator.onCountObserved(0)).isFalse()
-        assertThat(evaluator.onCountObserved(9)).isFalse()
-        assertThat(evaluator.onCountObserved(10)).isTrue()
-        assertThat(evaluator.onCountObserved(10)).isFalse()
-        assertThat(evaluator.onCountObserved(15)).isFalse()
-        assertThat(evaluator.onCountObserved(20)).isTrue()
-        // New day count resets to 1 -> 10 fires again
-        assertThat(evaluator.onCountObserved(1)).isFalse()
-        assertThat(evaluator.onCountObserved(10)).isTrue()
+        // 2. Progressive persisted milestone cadence (10, 20, 30, 50, 70, 90...) + 9 PM Night Receipt
+        val evaluator = RoastMilestoneEvaluator(prefs)
+        evaluator.reset()
+        val day1 = "2026-12-06"
+        val day2 = "2026-12-07"
+
+        assertThat(evaluator.peekPendingTrigger(0, day1, hourOfDay = 14)).isEqualTo(MilestoneTrigger.None)
+        assertThat(evaluator.peekPendingTrigger(9, day1, hourOfDay = 14)).isEqualTo(MilestoneTrigger.None)
+        assertThat(evaluator.peekPendingTrigger(10, day1, hourOfDay = 14))
+            .isEqualTo(MilestoneTrigger.ShowRoastGif(10))
+        evaluator.markCelebrated(10, isNightReceipt = false, dateKey = day1)
+
+        // Simulating floating service stop/restart mid-day: persisted state prevents duplicate 10-reel pop-up!
+        val restartedEvaluator = RoastMilestoneEvaluator(prefs)
+        assertThat(restartedEvaluator.peekPendingTrigger(10, day1, hourOfDay = 14)).isEqualTo(MilestoneTrigger.None)
+        assertThat(restartedEvaluator.peekPendingTrigger(19, day1, hourOfDay = 14)).isEqualTo(MilestoneTrigger.None)
+
+        // 20 and 30 fire; 40 does NOT (progressive shifts to every 20 after 30 -> 50, 70, 90)
+        assertThat(restartedEvaluator.peekPendingTrigger(20, day1, hourOfDay = 15))
+            .isEqualTo(MilestoneTrigger.ShowRoastGif(20))
+        restartedEvaluator.markCelebrated(20, isNightReceipt = false, dateKey = day1)
+
+        assertThat(restartedEvaluator.peekPendingTrigger(30, day1, hourOfDay = 16))
+            .isEqualTo(MilestoneTrigger.ShowRoastGif(30))
+        restartedEvaluator.markCelebrated(30, isNightReceipt = false, dateKey = day1)
+
+        assertThat(restartedEvaluator.peekPendingTrigger(40, day1, hourOfDay = 17))
+            .isEqualTo(MilestoneTrigger.None)
+        assertThat(restartedEvaluator.peekPendingTrigger(49, day1, hourOfDay = 17))
+            .isEqualTo(MilestoneTrigger.None)
+
+        // After 9 PM (hour 21), milestone 50 hijacks ONCE per day into ShowNightReceipt
+        assertThat(restartedEvaluator.peekPendingTrigger(50, day1, hourOfDay = 21))
+            .isEqualTo(MilestoneTrigger.ShowNightReceipt(50))
+        restartedEvaluator.markCelebrated(50, isNightReceipt = true, dateKey = day1)
+
+        // Same night at milestone 70 -> receipt already shown today, so serves normal ShowRoastGif
+        assertThat(restartedEvaluator.peekPendingTrigger(60, day1, hourOfDay = 22))
+            .isEqualTo(MilestoneTrigger.None)
+        assertThat(restartedEvaluator.peekPendingTrigger(70, day1, hourOfDay = 22))
+            .isEqualTo(MilestoneTrigger.ShowRoastGif(70))
+        restartedEvaluator.markCelebrated(70, isNightReceipt = false, dateKey = day1)
+
+        // Next calendar day resets both milestone and Night Receipt cleanly
+        assertThat(restartedEvaluator.peekPendingTrigger(10, day2, hourOfDay = 21))
+            .isEqualTo(MilestoneTrigger.ShowNightReceipt(10))
+
+        // Peek -> Commit parity (mirrors sj.x.b -> 4000ms preload -> sj.x.a)
+        val countBeforePeek = prefs.roastShownCount
+        val peeked1 = selector.peekNext(todayCount = 10)
+        val peeked2 = selector.peekNext(todayCount = 10)
+        assertThat(peeked1.meme.id).isEqualTo(peeked2.meme.id)
+        assertThat(prefs.roastShownCount).isEqualTo(countBeforePeek)
+        selector.commitPeeked()
+        assertThat(prefs.roastShownCount).isEqualTo(countBeforePeek + 1L)
+        val nextAfterCommit = selector.peekNext(todayCount = 20)
+        assertThat(nextAfterCommit.meme.id).isNotEqualTo(peeked1.meme.id)
 
         // 3. Remote HTTPS GIF/WebP downloads once and hits disk cache on repeat calls
         var downloadCalls = 0

@@ -1,32 +1,89 @@
 package com.evertrail.doomscroll.meme
 
-/**
- * Decides when the on-screen floating mascot pill should automatically pop open
- * an animated roast GIF card mid-scroll (e.g., every 10 reels: 10, 20, 30...).
- */
-class RoastMilestoneEvaluator(
-    private val interval: Int = DEFAULT_MILESTONE_INTERVAL
-) {
-    private var lastTriggeredCount: Int = 0
+import com.evertrail.doomscroll.core.data.prefs.AppPreferences
+import java.time.LocalDate
+import java.time.LocalTime
+import javax.inject.Inject
+import javax.inject.Singleton
 
-    fun onCountObserved(todayCount: Int): Boolean {
-        if (todayCount < lastTriggeredCount) {
-            // New day or count reset
-            lastTriggeredCount = 0
+sealed interface MilestoneTrigger {
+    data object None : MilestoneTrigger
+    data class ShowRoastGif(val milestone: Int) : MilestoneTrigger
+    data class ShowNightReceipt(val milestone: Int) : MilestoneTrigger
+}
+
+/**
+ * Mirrors BrainPal's persisted milestone gate + 9 PM Night Receipt hijack
+ * (`ReelsCounterFloatingService.smali` + `N()`), upgraded with progressive cadence:
+ * 10, 20, 30, then every 20 reels (50, 70, 90...).
+ *
+ * Persisting `(day, lastMilestone)` prevents duplicate pop-ups when the floating service
+ * stops and restarts between Instagram/YouTube sessions on the same day.
+ */
+@Singleton
+class RoastMilestoneEvaluator @Inject constructor(
+    private val appPreferences: AppPreferences
+) {
+
+    fun peekPendingTrigger(
+        todayCount: Int,
+        dateKey: String = LocalDate.now().toString(),
+        hourOfDay: Int = LocalTime.now().hour
+    ): MilestoneTrigger {
+        val milestone = milestoneForCount(todayCount)
+        if (milestone <= 0) return MilestoneTrigger.None
+
+        val savedDay = appPreferences.lastCelebratedMilestoneDay
+        val lastCelebrated = if (savedDay == dateKey) appPreferences.lastCelebratedMilestone else 0
+        if (milestone <= lastCelebrated) return MilestoneTrigger.None
+
+        val receiptAlreadyShownToday = appPreferences.lastReceiptShownDay == dateKey
+        return if (hourOfDay >= NIGHT_RECEIPT_START_HOUR && !receiptAlreadyShownToday) {
+            MilestoneTrigger.ShowNightReceipt(milestone)
+        } else {
+            MilestoneTrigger.ShowRoastGif(milestone)
         }
-        if (todayCount <= 0 || interval <= 0) return false
-        if (todayCount % interval == 0 && todayCount > lastTriggeredCount) {
-            lastTriggeredCount = todayCount
-            return true
+    }
+
+    fun markCelebrated(
+        milestone: Int,
+        isNightReceipt: Boolean = false,
+        dateKey: String = LocalDate.now().toString()
+    ) {
+        appPreferences.lastCelebratedMilestoneDay = dateKey
+        appPreferences.lastCelebratedMilestone = milestone
+        if (isNightReceipt) {
+            appPreferences.lastReceiptShownDay = dateKey
         }
-        return false
     }
 
     fun reset() {
-        lastTriggeredCount = 0
+        appPreferences.lastCelebratedMilestoneDay = ""
+        appPreferences.lastCelebratedMilestone = 0
+        appPreferences.lastReceiptShownDay = ""
     }
 
     companion object {
-        const val DEFAULT_MILESTONE_INTERVAL = 10
+        const val NIGHT_RECEIPT_START_HOUR = 21 // 9:00 PM
+
+        /**
+         * Progressive cadence:
+         * - 10, 20, 30 (early high-impact interrupts)
+         * - 50, 70, 90, 110... (every 20 reels thereafter so heavy days aren't spammed)
+         */
+        fun milestoneForCount(todayCount: Int): Int = when {
+            todayCount < 10 -> 0
+            todayCount < 30 -> (todayCount / 10) * 10
+            todayCount < 50 -> 30
+            else -> 50 + ((todayCount - 50) / 20) * 20
+        }
+
+        /**
+         * BrainPal-style annual time-loss projection from today's watch minutes.
+         */
+        fun projectedDaysPerYear(todayWatchMinutes: Int): Double {
+            if (todayWatchMinutes <= 0) return 0.0
+            return (todayWatchMinutes.toDouble() * 365.0) / (60.0 * 24.0)
+        }
     }
 }

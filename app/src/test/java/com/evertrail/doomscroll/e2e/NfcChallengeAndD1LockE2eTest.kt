@@ -9,7 +9,9 @@ import com.evertrail.doomscroll.blocking.BlockDecision
 import com.evertrail.doomscroll.blocking.BlockEngine
 import com.evertrail.doomscroll.blocking.BlockStatus
 import com.evertrail.doomscroll.blocking.challenge.ChallengeProgressEvaluator
+import com.evertrail.doomscroll.blocking.challenge.DeviceChallengeCapabilities
 import com.evertrail.doomscroll.blocking.challenge.UnlockChallenge
+import com.evertrail.doomscroll.blocking.challenge.UnlockChallengeSelector
 import com.evertrail.doomscroll.bubble.FloatingBubbleController
 import com.evertrail.doomscroll.core.data.db.AntiScrollDatabase
 import com.evertrail.doomscroll.core.data.prefs.AppPreferences
@@ -203,5 +205,64 @@ class NfcChallengeAndD1LockE2eTest {
         val afterGate = blockEngine.checkAndEnforce(now)
         assertThat(afterGate.uiState.status).isEqualTo(BlockStatus.PAUSED)
         assertThat(afterGate.decision).isNull()
+    }
+
+    @Test
+    fun smartUnlockChallengeSelector_excludesNfcByDefaultFiltersSensorsQuietHoursAndNoRepeats() {
+        val prefs = AppPreferences(context)
+        prefs.lastUnlockChallengeKey = ""
+        prefs.nfcTagPreferred = false
+        val selector = UnlockChallengeSelector(prefs)
+
+        // 1. Even with NFC hardware READY, nfcPreferred = false EXCLUDES NFC from auto-assignment
+        val fullCapsNoNfcOptIn = DeviceChallengeCapabilities(
+            hasAccelerometer = true,
+            hasProximity = true,
+            hasStepSensor = true,
+            hasLinearAcceleration = true,
+            nfcReady = true,
+            nfcPreferred = false
+        )
+        val rng = kotlin.random.Random(42)
+        var previous: UnlockChallenge? = null
+        repeat(15) {
+            val picked = selector.pickInitial(fullCapsNoNfcOptIn, hourOfDay = 14, random = rng)
+            assertThat(picked).isNotEqualTo(UnlockChallenge.NFC)
+            if (previous != null) {
+                // Non-repeating across consecutive unlocks
+                assertThat(picked).isNotEqualTo(previous)
+            }
+            previous = picked
+        }
+
+        // 2. Quiet hours (10 PM - 7 AM) never assign active movement challenges (Walk Steps / Jumps)
+        val nightEligible = selector.eligiblePhysicalChallenges(fullCapsNoNfcOptIn, hourOfDay = 23)
+        assertThat(nightEligible).doesNotContain(UnlockChallenge.WALK_STEPS)
+        assertThat(nightEligible).doesNotContain(UnlockChallenge.JUMP_COUNT)
+        assertThat(nightEligible).containsAtLeast(
+            UnlockChallenge.THUMB_DETOX,
+            UnlockChallenge.PHONE_JAIL,
+            UnlockChallenge.FOREHEAD_SCAN,
+            UnlockChallenge.SCROLL
+        )
+
+        // 3. Hardware-limited device only assigns sensor-free challenges (zero "Sensor unavailable" errors)
+        val bareDeviceCaps = DeviceChallengeCapabilities(
+            hasAccelerometer = false,
+            hasProximity = false,
+            hasStepSensor = false,
+            hasLinearAcceleration = false,
+            nfcReady = false,
+            nfcPreferred = false
+        )
+        assertThat(selector.eligiblePhysicalChallenges(bareDeviceCaps, hourOfDay = 12))
+            .containsExactly(UnlockChallenge.THUMB_DETOX, UnlockChallenge.SCROLL)
+
+        // 4. Explicit NFC opt-in prioritizes NFC initially, and "Switch" swaps cleanly to physical fallback
+        val nfcOptInCaps = fullCapsNoNfcOptIn.copy(nfcPreferred = true)
+        val firstNfc = selector.pickInitial(nfcOptInCaps, hourOfDay = 14, random = rng)
+        assertThat(firstNfc).isEqualTo(UnlockChallenge.NFC)
+        val swapped = selector.pickAlternative(firstNfc, nfcOptInCaps, hourOfDay = 14, random = rng)
+        assertThat(swapped).isNotEqualTo(UnlockChallenge.NFC)
     }
 }

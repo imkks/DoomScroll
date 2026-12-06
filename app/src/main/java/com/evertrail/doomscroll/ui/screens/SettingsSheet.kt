@@ -45,11 +45,18 @@ import com.evertrail.doomscroll.meme.MemeLanguage
 import com.evertrail.doomscroll.meme.MemeLanguageState
 import com.evertrail.doomscroll.ui.theme.ObsidianColors
 
+private data class PermissionEntry(
+    val title: String,
+    val granted: Boolean,
+    val onAction: () -> Unit
+)
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsSheet(
     permissions: PermissionSnapshot,
     bubbleEnabled: Boolean,
+    nfcTagPreferred: Boolean,
     dailyGoal: Int,
     memeLanguageState: MemeLanguageState,
     remoteRulesUrl: String,
@@ -58,7 +65,8 @@ fun SettingsSheet(
     remoteRoastSyncStatus: String,
     onDismiss: () -> Unit,
     onToggleBubble: (Boolean) -> Unit,
-    onAdjustDailyGoal: (Int) -> Unit,
+    onToggleNfcTagPreferred: (Boolean) -> Unit,
+    onSetDailyGoal: (Int) -> Unit,
     onSelectLanguage: (MemeLanguage) -> Unit,
     onResetAutoLanguage: () -> Unit,
     onGrantAccessibility: () -> Unit,
@@ -73,7 +81,20 @@ fun SettingsSheet(
     onSyncRoast: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var showLanguagePicker by remember { mutableStateOf(false) }
+    var showGrantedPermissions by remember { mutableStateOf(false) }
     var showAdvanced by remember { mutableStateOf(false) }
+
+    val allPermissions = listOf(
+        PermissionEntry("Accessibility Service", permissions.accessibilityEnabled, onGrantAccessibility),
+        PermissionEntry("Draw Over Apps", permissions.overlayGranted, onGrantOverlay),
+        PermissionEntry("Notifications", permissions.notificationsGranted, onGrantNotifications),
+        PermissionEntry("Battery Unrestricted", permissions.batteryOptimizationIgnored, onGrantBattery),
+        PermissionEntry("Usage Access (Backup)", permissions.usageStatsGranted, onGrantUsageStats),
+        PermissionEntry("Walk Gate Sensor", permissions.activityRecognitionGranted, onGrantActivityRecognition)
+    )
+    val missingPermissions = allPermissions.filter { !it.granted }
+    val grantedCount = allPermissions.size - missingPermissions.size
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -95,7 +116,7 @@ fun SettingsSheet(
                 color = ObsidianColors.TextPrimary
             )
 
-            // 1. On-screen counter & daily goal
+            // 1. Core Preferences — minimal, 1-tap controls
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = "PREFERENCES",
@@ -103,138 +124,206 @@ fun SettingsSheet(
                     fontSize = 11.sp,
                     color = ObsidianColors.TextMuted
                 )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(ObsidianColors.Surface2)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("On-Screen Mascot Counter", fontWeight = FontWeight.Medium, fontSize = 14.sp)
-                        Text(
-                            "Live reel pill while scrolling",
-                            fontSize = 12.sp,
-                            color = ObsidianColors.TextSecondary
-                        )
-                    }
-                    Switch(
-                        checked = bubbleEnabled,
-                        onCheckedChange = onToggleBubble,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color(0xFF041C11),
-                            checkedTrackColor = ObsidianColors.Mint,
-                            uncheckedThumbColor = ObsidianColors.TextSecondary,
-                            uncheckedTrackColor = ObsidianColors.Surface1
-                        )
-                    )
-                }
 
-                Row(
+                SettingsToggleRow(
+                    title = "On-Screen Mascot Counter",
+                    subtitle = "Live reel pill & milestone roasts while scrolling",
+                    checked = bubbleEnabled,
+                    onCheckedChange = onToggleBubble
+                )
+
+                // 3 one-tap Daily Goal presets (instead of repeated -10/+10 clicks)
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
                         .background(ObsidianColors.Surface2)
                         .padding(horizontal = 14.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Daily Reel Goal", fontWeight = FontWeight.Medium, fontSize = 14.sp)
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        SmallPillAction("−10") { onAdjustDailyGoal(-10) }
+                        Text("Daily Reel Goal", fontWeight = FontWeight.Medium, fontSize = 14.sp)
                         Text(
-                            text = "$dailyGoal",
+                            text = "$dailyGoal / day",
                             fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = ObsidianColors.Mint
                         )
-                        SmallPillAction("+10") { onAdjustDailyGoal(+10) }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(15, 30, 50).forEach { goal ->
+                            val selected = dailyGoal == goal
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(CircleShape)
+                                    .background(if (selected) ObsidianColors.MintDim else ObsidianColors.Surface1)
+                                    .border(
+                                        1.dp,
+                                        if (selected) ObsidianColors.Mint else ObsidianColors.Hairline,
+                                        CircleShape
+                                    )
+                                    .clickable { onSetDailyGoal(goal) }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "$goal reels",
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (selected) ObsidianColors.Mint else ObsidianColors.TextSecondary
+                                )
+                            }
+                        }
                     }
                 }
+
+                SettingsToggleRow(
+                    title = "Use Physical NFC Tag",
+                    subtitle = "Require NFC tap for unlock gate (off = auto physical challenge)",
+                    checked = nfcTagPreferred,
+                    onCheckedChange = onToggleNfcTagPreferred
+                )
             }
 
-            // 2. Roast Language
+            // 2. Roast Language — single collapsed row, expands 13 languages only on demand
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val modePrefix = if (memeLanguageState.isManualOverride) "Manual" else "Auto"
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(ObsidianColors.Surface2)
+                        .clickable { showLanguagePicker = !showLanguagePicker }
+                        .padding(horizontal = 14.dp, vertical = 13.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val modeTag = if (memeLanguageState.isManualOverride) "Manual" else "Auto-Detected"
-                    Text(
-                        text = "ROAST LANGUAGE · $modeTag",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        color = ObsidianColors.Violet
-                    )
-                    if (memeLanguageState.isLocked || memeLanguageState.isManualOverride) {
+                    Column {
+                        Text("Roast Language", fontWeight = FontWeight.Medium, fontSize = 14.sp)
                         Text(
-                            text = "Auto",
+                            text = "$modePrefix · ${memeLanguageState.activeLanguage.nativeLabel}",
                             fontSize = 12.sp,
-                            color = ObsidianColors.TextSecondary,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable(onClick = onResetAutoLanguage)
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                            color = ObsidianColors.Violet
                         )
                     }
+                    Text(
+                        text = if (showLanguagePicker) "Done" else "Change",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ObsidianColors.TextSecondary
+                    )
                 }
 
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    MemeLanguage.entries.forEach { lang ->
-                        val active = memeLanguageState.activeLanguage == lang
-                        Box(
+                if (showLanguagePicker) {
+                    if (memeLanguageState.isManualOverride || memeLanguageState.isLocked) {
+                        Text(
+                            text = "↺ Reset to Auto-Detect",
+                            fontSize = 12.sp,
+                            color = ObsidianColors.Mint,
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(
-                                    if (active) ObsidianColors.MintDim else ObsidianColors.Surface2
+                                .clickable {
+                                    onResetAutoLanguage()
+                                    showLanguagePicker = false
+                                }
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                        )
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        MemeLanguage.entries.forEach { lang ->
+                            val active = memeLanguageState.activeLanguage == lang
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (active) ObsidianColors.MintDim else ObsidianColors.Surface2)
+                                    .border(
+                                        1.dp,
+                                        if (active) ObsidianColors.Mint else ObsidianColors.Hairline,
+                                        CircleShape
+                                    )
+                                    .clickable {
+                                        onSelectLanguage(lang)
+                                        showLanguagePicker = false
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = lang.nativeLabel,
+                                    fontSize = 13.sp,
+                                    color = if (active) ObsidianColors.Mint else ObsidianColors.TextPrimary,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal
                                 )
-                                .border(
-                                    1.dp,
-                                    if (active) ObsidianColors.Mint else ObsidianColors.Hairline,
-                                    CircleShape
-                                )
-                                .clickable { onSelectLanguage(lang) }
-                                .padding(horizontal = 12.dp, vertical = 7.dp)
-                        ) {
-                            Text(
-                                text = lang.nativeLabel,
-                                fontSize = 13.sp,
-                                color = if (active) ObsidianColors.Mint else ObsidianColors.TextPrimary,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal
-                            )
+                            }
                         }
                     }
                 }
             }
 
-            // 3. Shield Permissions
+            // 3. Shield Health (Permissions) — surface ONLY missing ones; collapse active ones
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "SHIELD PERMISSIONS",
+                    text = "SHIELD HEALTH",
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     color = ObsidianColors.TextMuted
                 )
-                PermissionRowItem("Accessibility Service", permissions.accessibilityEnabled, onGrantAccessibility)
-                PermissionRowItem("Draw Over Apps", permissions.overlayGranted, onGrantOverlay)
-                PermissionRowItem("Notifications", permissions.notificationsGranted, onGrantNotifications)
-                PermissionRowItem("Battery Unrestricted", permissions.batteryOptimizationIgnored, onGrantBattery)
-                PermissionRowItem("Usage Access (Backup)", permissions.usageStatsGranted, onGrantUsageStats)
-                PermissionRowItem("Walk Gate Sensor", permissions.activityRecognitionGranted, onGrantActivityRecognition)
+
+                missingPermissions.forEach { perm ->
+                    PermissionRowItem(perm.title, granted = false, onAction = perm.onAction)
+                }
+
+                if (grantedCount > 0) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(ObsidianColors.Surface2)
+                            .clickable { showGrantedPermissions = !showGrantedPermissions }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (missingPermissions.isEmpty()) {
+                                "All $grantedCount permissions active"
+                            } else {
+                                "$grantedCount / ${allPermissions.size} permissions active"
+                            },
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = ObsidianColors.Mint
+                        )
+                        Text(
+                            text = if (showGrantedPermissions) "Hide" else "View",
+                            fontSize = 12.sp,
+                            color = ObsidianColors.TextMuted
+                        )
+                    }
+
+                    if (showGrantedPermissions) {
+                        allPermissions.filter { it.granted }.forEach { perm ->
+                            PermissionRowItem(perm.title, granted = true, onAction = perm.onAction)
+                        }
+                    }
+                }
             }
 
             HorizontalDivider(color = ObsidianColors.Hairline)
 
-            // 4. Discreet collapsed Advanced Sync (kept out of everyday consumer view)
+            // 4. Discreet collapsed Advanced Sync
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -296,6 +385,43 @@ fun SettingsSheet(
 }
 
 @Composable
+private fun SettingsToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(ObsidianColors.Surface2)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+            Text(title, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+            Text(
+                text = subtitle,
+                fontSize = 12.sp,
+                color = ObsidianColors.TextSecondary
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color(0xFF041C11),
+                checkedTrackColor = ObsidianColors.Mint,
+                uncheckedThumbColor = ObsidianColors.TextSecondary,
+                uncheckedTrackColor = ObsidianColors.Surface1
+            )
+        )
+    }
+}
+
+@Composable
 private fun PermissionRowItem(
     title: String,
     granted: Boolean,
@@ -326,24 +452,5 @@ private fun PermissionRowItem(
                 color = if (granted) ObsidianColors.Mint else ObsidianColors.Amber
             )
         }
-    }
-}
-
-@Composable
-private fun SmallPillAction(label: String, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(ObsidianColors.Surface1)
-            .border(1.dp, ObsidianColors.HairlineStrong, CircleShape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp)
-    ) {
-        Text(
-            text = label,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 12.sp,
-            color = ObsidianColors.TextPrimary
-        )
     }
 }

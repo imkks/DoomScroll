@@ -18,17 +18,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,14 +39,14 @@ import com.evertrail.doomscroll.core.data.db.entity.SealedGuessEntity
 import com.evertrail.doomscroll.core.data.db.entity.UserBlockingConfigEntity
 import com.evertrail.doomscroll.core.permission.PermissionSnapshot
 import com.evertrail.doomscroll.engagement.WeeklyStats
-import com.evertrail.doomscroll.meme.RoastMemeMediaCache
-import com.evertrail.doomscroll.meme.RoastMemePick
-import com.evertrail.doomscroll.ui.components.AnimatedRoastMedia
+import com.evertrail.doomscroll.meme.RoastMilestoneEvaluator
 import com.evertrail.doomscroll.ui.components.DoomMascotHero
 import com.evertrail.doomscroll.ui.components.MascotMood
 import com.evertrail.doomscroll.ui.components.ObsidianCard
 import com.evertrail.doomscroll.ui.components.StatusPill
 import com.evertrail.doomscroll.ui.theme.ObsidianColors
+import java.time.LocalTime
+import java.util.Locale
 
 @Composable
 fun HomeScreen(
@@ -62,31 +56,34 @@ fun HomeScreen(
     weeklyStats: WeeklyStats?,
     blockingConfig: UserBlockingConfigEntity,
     blockUiState: BlockUiState,
-    roastPick: RoastMemePick,
-    roastMemeMediaCache: RoastMemeMediaCache,
     todayGuess: SealedGuessEntity?,
     permissions: PermissionSnapshot,
     accessibilityConnected: Boolean,
     onOpenSettings: () -> Unit,
-    onCycleRoast: () -> Unit,
     onLockAllNow: () -> Unit,
     onClearHardBlock: () -> Unit,
     onEnableShield: () -> Unit,
     onOpenSealedGuess: (Boolean) -> Unit
 ) {
-    var showRoastGifDialog by remember { mutableStateOf(false) }
     val isHardBlocked = blockUiState.status == BlockStatus.BLOCK_ACTIVE
     val isTrackingReady = accessibilityConnected || permissions.usageStatsGranted
     val needsSetup = !isTrackingReady || !permissions.overlayGranted
     val mood = MascotMood.resolve(todayCount, dailyGoal, isHardBlocked)
     val streakDays = weeklyStats?.limitStreakDays ?: 0
+    val isNightReceiptWindow = LocalTime.now().hour >= RoastMilestoneEvaluator.NIGHT_RECEIPT_START_HOUR
 
     val heroHeadline = when {
         isHardBlocked -> "Locked in. Go live."
         todayCount == 0 -> "Clean slate. Don't ruin it."
         mood == MascotMood.FRESH -> "$todayCount reels. Stay sharp."
-        mood == MascotMood.JUDGING -> "$todayCount reels. Your brain is melting."
+        mood == MascotMood.JUDGING -> "$todayCount reels. Slow down."
         else -> "$todayCount reels. Put it down."
+    }
+
+    val heroSubtitle = when {
+        isHardBlocked -> "Reels, Shorts, TikTok & browser feeds are blocked."
+        todayCount == 0 -> "Daily cap: $dailyGoal reels across apps & browsers."
+        else -> "Daily cap: $todayCount / $dailyGoal reels"
     }
 
     val statusLabel = when {
@@ -139,7 +136,7 @@ fun HomeScreen(
             }
         }
 
-        // Hero Mascot Stage
+        // Clean Hero Mascot Stage (no roast memes cluttering the home screen)
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -154,15 +151,11 @@ fun HomeScreen(
             )
 
             Text(
-                text = roastPick.formattedCaption,
-                style = MaterialTheme.typography.bodyLarge,
+                text = heroSubtitle,
+                style = MaterialTheme.typography.bodyMedium,
                 color = ObsidianColors.TextSecondary,
                 textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .padding(horizontal = 8.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable { showRoastGifDialog = true }
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                modifier = Modifier.padding(horizontal = 12.dp)
             )
         }
 
@@ -313,7 +306,7 @@ fun HomeScreen(
                         )
                     ) {
                         Text(
-                            text = "Lock All Reels Now",
+                            text = "Lock All Reels Now · 30m",
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp
                         )
@@ -346,13 +339,33 @@ fun HomeScreen(
             }
         }
 
-        // Single contextual prompt pill (Setup if missing permission, otherwise Sealed Guess)
+        // Single contextual prompt (Setup if missing permission -> Night Receipt after 9 PM -> Sealed Guess)
         if (needsSetup) {
             ContextualPill(
                 text = "Finish 1-tap shield permissions →",
                 accent = ObsidianColors.Amber,
                 onClick = onOpenSettings
             )
+        } else if (isNightReceiptWindow && todayCount > 0) {
+            val effectiveMinutes = todayWatchMinutes.coerceAtLeast(((todayCount * 22) / 60).coerceAtLeast(1))
+            val daysPerYear = RoastMilestoneEvaluator.projectedDaysPerYear(effectiveMinutes)
+            ObsidianCard(
+                accentBorder = ObsidianColors.Crimson.copy(alpha = 0.35f),
+                cornerRadius = 20.dp
+            ) {
+                Text(
+                    text = "TONIGHT'S RECEIPT",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = ObsidianColors.Crimson
+                )
+                Text(
+                    text = "${effectiveMinutes}m scrolled today — at this pace you lose ${String.format(Locale.US, "%.1f", daysPerYear)} days/year.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ObsidianColors.TextPrimary
+                )
+            }
         } else {
             val hasGuess = todayGuess != null
             ContextualPill(
@@ -365,57 +378,6 @@ fun HomeScreen(
                 onClick = { onOpenSealedGuess(hasGuess) }
             )
         }
-    }
-
-    if (showRoastGifDialog) {
-        AlertDialog(
-            onDismissRequest = { showRoastGifDialog = false },
-            containerColor = ObsidianColors.Surface1,
-            titleContentColor = ObsidianColors.TextPrimary,
-            textContentColor = ObsidianColors.TextSecondary,
-            title = {
-                Text(
-                    text = "ROAST · ${roastPick.language.nativeLabel}",
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
-                    color = ObsidianColors.Violet
-                )
-            },
-            text = {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    AnimatedRoastMedia(
-                        meme = roastPick.meme,
-                        fallbackMood = mood,
-                        mediaCache = roastMemeMediaCache,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(210.dp),
-                        accentColor = ObsidianColors.Violet,
-                        onClick = onCycleRoast
-                    )
-                    Text(
-                        text = roastPick.formattedCaption,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = ObsidianColors.TextPrimary,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = onCycleRoast) {
-                    Text("Next GIF", color = ObsidianColors.Mint, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRoastGifDialog = false }) {
-                    Text("Close", color = ObsidianColors.TextSecondary)
-                }
-            }
-        )
     }
 }
 

@@ -73,6 +73,26 @@ class AppPreferences @Inject constructor(
         get() = prefs.getBoolean(KEY_ONBOARDING_COMPLETED, false)
         set(value) = prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETED, value).apply()
 
+    var lastCelebratedMilestoneDay: String
+        get() = prefs.getString(KEY_LAST_CELEBRATED_MILESTONE_DAY, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_LAST_CELEBRATED_MILESTONE_DAY, value).apply()
+
+    var lastCelebratedMilestone: Int
+        get() = prefs.getInt(KEY_LAST_CELEBRATED_MILESTONE, 0)
+        set(value) = prefs.edit().putInt(KEY_LAST_CELEBRATED_MILESTONE, value).apply()
+
+    var lastReceiptShownDay: String
+        get() = prefs.getString(KEY_REEL_RECEIPT_SHOWN_DAY, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_REEL_RECEIPT_SHOWN_DAY, value).apply()
+
+    var lastUnlockChallengeKey: String
+        get() = prefs.getString(KEY_LAST_UNLOCK_CHALLENGE, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_LAST_UNLOCK_CHALLENGE, value).apply()
+
+    var nfcTagPreferred: Boolean
+        get() = prefs.getBoolean(KEY_NFC_TAG_PREFERRED, false)
+        set(value) = prefs.edit().putBoolean(KEY_NFC_TAG_PREFERRED, value).apply()
+
     companion object {
         private const val PREFS_NAME = "doomscroll_prefs"
         private const val KEY_COUNTER_HIDDEN_UNTIL = "counter_hidden_until"
@@ -89,5 +109,10 @@ class AppPreferences @Inject constructor(
         private const val KEY_REMOTE_ROAST_URL = "remote_roast_catalog_url"
         private const val KEY_REMOTE_ROAST_ETAG = "remote_roast_catalog_etag"
         private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed_v1"
+        private const val KEY_LAST_CELEBRATED_MILESTONE_DAY = "last_celebrated_milestone_day_v1"
+        private const val KEY_LAST_CELEBRATED_MILESTONE = "last_celebrated_milestone_v1"
+        private const val KEY_REEL_RECEIPT_SHOWN_DAY = "reel_receipt_shown_day_v1"
+        private const val KEY_LAST_UNLOCK_CHALLENGE = "last_unlock_challenge_key_v1"
+        private const val KEY_NFC_TAG_PREFERRED = "nfc_tag_preferred_v1"
     }
 }

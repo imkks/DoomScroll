@@ -32,6 +32,7 @@ import androidx.core.app.NotificationCompat
 import com.evertrail.doomscroll.DoomScrollApplication
 import com.evertrail.doomscroll.MainActivity
 import com.evertrail.doomscroll.R
+import com.evertrail.doomscroll.blocking.MediaSilencer
 import com.evertrail.doomscroll.core.config.BlockingDefaults
 import com.evertrail.doomscroll.core.config.NotificationIds
 import com.evertrail.doomscroll.core.data.prefs.AppPreferences
@@ -40,6 +41,7 @@ import com.evertrail.doomscroll.core.data.repository.ReelsRepository
 import com.evertrail.doomscroll.core.notification.MascotNotificationHelper
 import com.evertrail.doomscroll.counter.AccessibilityAction
 import com.evertrail.doomscroll.counter.AccessibilityActionBus
+import com.evertrail.doomscroll.meme.MilestoneTrigger
 import com.evertrail.doomscroll.meme.RoastMemeMediaCache
 import com.evertrail.doomscroll.meme.RoastMemeSelector
 import com.evertrail.doomscroll.meme.RoastMilestoneEvaluator
@@ -56,17 +58,37 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.Locale
 import javax.inject.Inject
 import kotlin.math.abs
 
 /**
  * Draggable on-screen Obsidian Mascot Counter Pill displayed while watching short-form reels.
- * - Compact state: live mood-reactive mascot avatar with circular quota progress ring + count.
- * - Milestone Auto-Pop (every 10 reels) & Tap state: pops open an Animated Roast GIF/WebP Card
- *   with looping animation, language-matched roast caption, high-contrast Exit App CTA, and Hide 15m.
+ *
+ * Implements BrainPal's exact decompiled milestone display pipeline (`ReelsCounterFloatingService.smali`):
+ * 1. Mutex-guarded progressive milestone check (10, 20, 30, 50, 70, 90...) persisted across restarts.
+ * 2. Night Receipt hijack once/day after 21:00 ("Xm lost today -> Y days/year at this pace").
+ * 3. Peek -> 4000ms preload/decode gate while pill stays compact -> commit shown index ONLY on success
+ *    (fallback to bundled offline animated mascot WebP so a blank black box never appears).
+ * 4. Pause underlying Reel/Short (`MediaSilencer` + `PAUSE_MEDIA`) before popping the roast card;
+ *    release focus on collapse so the roast lands as a genuine pattern-interrupt.
+ * 5. Zero-decision expanded states:
+ *    - `MILESTONE_ROAST`: Animated WebP + Caption + Exit App + quiet ✕ (no Hide 15m sabotage).
+ *    - `NIGHT_RECEIPT`: Daily pace receipt + Close App & Rest + quiet ✕.
+ *    - `MANUAL_MENU`: Only on deliberate pill tap -> Exit App + Hide 15m.
  */
 @AndroidEntryPoint
 class ReelsCounterFloatingService : Service() {
+
+    private enum class ExpandedMode {
+        NONE,
+        MILESTONE_ROAST,
+        NIGHT_RECEIPT,
+        MANUAL_MENU
+    }
 
     @Inject
     lateinit var reelsRepository: ReelsRepository
@@ -89,8 +111,14 @@ class ReelsCounterFloatingService : Service() {
     @Inject
     lateinit var roastMemeMediaCache: RoastMemeMediaCache
 
+    @Inject
+    lateinit var milestoneEvaluator: RoastMilestoneEvaluator
+
+    @Inject
+    lateinit var mediaSilencer: MediaSilencer
+
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val milestoneEvaluator = RoastMilestoneEvaluator()
+    private val milestoneMutex = Mutex()
 
     private var windowManager: WindowManager? = null
     private var rootView: LinearLayout? = null
@@ -98,15 +126,23 @@ class ReelsCounterFloatingService : Service() {
     private var mascotAvatarView: MascotProgressAvatarView? = null
     private var countTextView: TextView? = null
     private var expandedPanel: LinearLayout? = null
+    private var headerRow: LinearLayout? = null
+    private var badgeTextView: TextView? = null
+    private var closeButtonView: TextView? = null
     private var roastGifView: ImageView? = null
     private var roastTextView: TextView? = null
+    private var receiptSubtextView: TextView? = null
+    private var exitButtonView: TextView? = null
+    private var hideLinkView: TextView? = null
     private var layoutParams: WindowManager.LayoutParams? = null
 
     private var activeAnimatedDrawable: AnimatedImageDrawable? = null
     private var autoCollapseJob: Job? = null
-    private var gifLoadJob: Job? = null
-    private var isExpanded = false
+    private var milestoneJob: Job? = null
+    private var expandedMode: ExpandedMode = ExpandedMode.NONE
+    private var mediaPausedByPopover = false
     private var latestTodayCount = 0
+    private var latestTodayWatchMinutes = 0
     private var latestMood: MascotMood = MascotMood.FRESH
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -164,9 +200,10 @@ class ReelsCounterFloatingService : Service() {
 
     override fun onDestroy() {
         _isRunning.value = false
+        releaseMediaPauseIfHeld(resumePlayback = false)
         stopGifPlayback()
         autoCollapseJob?.cancel()
-        gifLoadJob?.cancel()
+        milestoneJob?.cancel()
         detachBubbleView()
         serviceScope.cancel()
         super.onDestroy()
@@ -177,13 +214,16 @@ class ReelsCounterFloatingService : Service() {
             var initialized = false
             combine(
                 reelsRepository.observeTotalCountForDate(),
+                reelsRepository.observeDailySplits(),
                 blockingRepository.observeConfig()
-            ) { todayCount, blockConfig ->
-                Pair(todayCount, blockConfig)
-            }.collect { (todayCount, blockConfig) ->
+            ) { todayCount, splits, blockConfig ->
+                val watchMin = (splits.sumOf { it.viewDurationMs } / 60_000L).toInt()
+                Triple(todayCount, watchMin, blockConfig)
+            }.collect { (todayCount, watchMin, blockConfig) ->
                 val countChanged = initialized && todayCount != latestTodayCount
                 initialized = true
                 latestTodayCount = todayCount
+                latestTodayWatchMinutes = watchMin
 
                 val limitRef = if (blockConfig.isBlockEnabled) {
                     blockConfig.reelsAllowedCount.coerceAtLeast(1)
@@ -198,11 +238,109 @@ class ReelsCounterFloatingService : Service() {
                 val nm = getSystemService(NotificationManager::class.java)
                 nm?.notify(NOTIFICATION_ID, buildForegroundNotification(todayCount, mood))
 
-                if (countChanged && milestoneEvaluator.onCountObserved(todayCount)) {
-                    // Auto-pop animated roast GIF card at milestone (10, 20, 30...)
-                    openRoastPopover(autoCollapseAfterMs = MILESTONE_AUTO_COLLAPSE_MS)
+                if (countChanged) {
+                    maybeLaunchMilestone(todayCount, watchMin, mood)
                 }
             }
+        }
+    }
+
+    private fun maybeLaunchMilestone(todayCount: Int, watchMinutes: Int, mood: MascotMood) {
+        serviceScope.launch {
+            milestoneMutex.withLock {
+                if (expandedMode != ExpandedMode.NONE || milestoneJob?.isActive == true) {
+                    return@withLock
+                }
+                val trigger = milestoneEvaluator.peekPendingTrigger(todayCount)
+                if (trigger is MilestoneTrigger.None) return@withLock
+
+                milestoneJob = serviceScope.launch {
+                    when (trigger) {
+                        is MilestoneTrigger.ShowRoastGif -> {
+                            runPreloadedRoastMilestone(trigger.milestone, todayCount, mood)
+                        }
+                        is MilestoneTrigger.ShowNightReceipt -> {
+                            runNightReceiptMilestone(trigger.milestone, todayCount, watchMinutes, mood)
+                        }
+                        MilestoneTrigger.None -> Unit
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun runPreloadedRoastMilestone(
+        milestone: Int,
+        todayCount: Int,
+        mood: MascotMood
+    ) {
+        // 1. Peek without incrementing shown count (mirrors sj.x.b)
+        val pick = roastMemeSelector.peekNext(todayCount)
+
+        // 2. Preload & decode with 4000ms timeout while pill remains compact (mirrors ReelsCounterFloatingService.m)
+        val strictDrawable = withTimeoutOrNull(GIF_PRELOAD_TIMEOUT_MS) {
+            roastMemeMediaCache.loadMemeDrawableStrict(pick.meme)
+        }
+
+        val finalDrawable = if (strictDrawable != null) {
+            // Commit shown count ONLY after real WebP decoded cleanly (mirrors sj.x.a)
+            roastMemeSelector.commitPeeked()
+            strictDrawable
+        } else {
+            Log.w(TAG, "Roast GIF not loaded in ${GIF_PRELOAD_TIMEOUT_MS}ms: ${pick.meme.id}")
+            roastMemeMediaCache.loadFallbackDrawable(mood)
+        }
+
+        // Guard against user opening manual menu while preloading
+        if (expandedMode != ExpandedMode.NONE) return
+
+        // 3. Persist daily milestone & pause underlying Reel/Short (mirrors ReelsCounterFloatingService.q)
+        milestoneEvaluator.markCelebrated(milestone = milestone, isNightReceipt = false)
+        pauseUnderlyingMediaForPopover()
+
+        // 4. Expand focused milestone roast card (no Hide 15m sabotage, no meme-cycle tap loop)
+        showMilestoneRoastCard(
+            caption = pick.formattedCaption,
+            drawable = finalDrawable,
+            milestone = milestone
+        )
+    }
+
+    private suspend fun runNightReceiptMilestone(
+        milestone: Int,
+        todayCount: Int,
+        watchMinutes: Int,
+        mood: MascotMood
+    ) {
+        val effectiveMinutes = watchMinutes.coerceAtLeast(((todayCount * 22) / 60).coerceAtLeast(1))
+        val daysPerYear = RoastMilestoneEvaluator.projectedDaysPerYear(effectiveMinutes)
+        val fallbackAnim = roastMemeMediaCache.loadFallbackDrawable(mood)
+
+        if (expandedMode != ExpandedMode.NONE) return
+
+        milestoneEvaluator.markCelebrated(milestone = milestone, isNightReceipt = true)
+        pauseUnderlyingMediaForPopover()
+
+        showNightReceiptCard(
+            todayCount = todayCount,
+            watchMinutes = effectiveMinutes,
+            daysPerYear = daysPerYear,
+            drawable = fallbackAnim
+        )
+    }
+
+    private fun pauseUnderlyingMediaForPopover() {
+        mediaPausedByPopover = true
+        mediaSilencer.silenceAndHoldFocus(this)
+        accessibilityActionBus.emit(AccessibilityAction.PAUSE_MEDIA)
+    }
+
+    private fun releaseMediaPauseIfHeld(resumePlayback: Boolean) {
+        if (!mediaPausedByPopover) return
+        mediaPausedByPopover = false
+        mediaSilencer.releaseFocus(this)
+        if (resumePlayback) {
+            accessibilityActionBus.emit(AccessibilityAction.PLAY_MEDIA)
         }
     }
 
@@ -269,7 +407,39 @@ class ReelsCounterFloatingService : Service() {
         pill.addView(countTv)
         root.addView(pill)
 
-        // Expanded Animated Roast GIF Card
+        // Expanded Card Header: [MILESTONE / NIGHT RECEIPT badge]   [✕]
+        val badgeTv = TextView(this).apply {
+            setTextColor(Color.parseColor("#2EE59D"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        badgeTextView = badgeTv
+
+        val closeBtn = TextView(this).apply {
+            text = "✕"
+            setTextColor(Color.parseColor("#8F98A8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setPadding(dp(8), dp(2), dp(2), dp(2))
+            setOnClickListener { collapsePopover(resumePlayback = true) }
+        }
+        closeButtonView = closeBtn
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(8)
+            }
+            addView(badgeTv)
+            addView(closeBtn)
+        }
+        headerRow = header
+
+        // Animated Roast WebP view (visible in MILESTONE_ROAST & NIGHT_RECEIPT, hidden in MANUAL_MENU)
         val gifRadius = 14f * density
         val gifView = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
@@ -280,26 +450,32 @@ class ReelsCounterFloatingService : Service() {
                     outline.setRoundRect(0, 0, view.width, view.height, gifRadius)
                 }
             }
-            layoutParams = LinearLayout.LayoutParams(dp(188), dp(140)).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(196), dp(144)).apply {
                 bottomMargin = dp(10)
-            }
-            setOnClickListener {
-                // Tap GIF to cycle next roast
-                openRoastPopover(autoCollapseAfterMs = null)
             }
         }
         roastGifView = gifView
 
         val roastTv = TextView(this).apply {
-            text = roastMemeSelector.peekNext(initialCount).formattedCaption
             setTextColor(Color.parseColor("#F5F7FA"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            maxWidth = dp(192)
+            maxWidth = dp(196)
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(10))
+            setPadding(0, 0, 0, dp(6))
         }
         roastTextView = roastTv
+
+        val subtextTv = TextView(this).apply {
+            setTextColor(Color.parseColor("#A7B0C0"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.MONOSPACE
+            maxWidth = dp(196)
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            setPadding(0, 0, 0, dp(10))
+        }
+        receiptSubtextView = subtextTv
 
         val exitBtn = TextView(this).apply {
             text = "Exit App"
@@ -315,43 +491,52 @@ class ReelsCounterFloatingService : Service() {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            )
+            ).apply {
+                topMargin = dp(4)
+            }
             setOnClickListener {
-                accessibilityActionBus.emit(AccessibilityAction.PERFORM_BACK)
+                releaseMediaPauseIfHeld(resumePlayback = false)
+                accessibilityActionBus.emit(AccessibilityAction.EXIT_TO_HOME)
                 stopSelf()
             }
         }
+        exitButtonView = exitBtn
 
+        // Hide 15m is ONLY shown in MANUAL_MENU (never shown during a milestone roast)
         val hideLink = TextView(this).apply {
             text = "Hide ${BlockingDefaults.BUBBLE_HIDE_COOLDOWN_MINUTES}m"
             setTextColor(Color.parseColor("#8F98A8"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.MONOSPACE
             gravity = Gravity.CENTER
             setPadding(dp(8), dp(10), dp(8), dp(2))
             setOnClickListener {
+                releaseMediaPauseIfHeld(resumePlayback = false)
                 floatingBubbleController.dismissForCooldown(this@ReelsCounterFloatingService)
             }
         }
+        hideLinkView = hideLink
 
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             visibility = View.GONE
             background = GradientDrawable().apply {
-                setColor(Color.argb(244, 13, 16, 22))
+                setColor(Color.argb(246, 13, 16, 22))
                 cornerRadius = 22f * density
                 setStroke(dp(1).coerceAtLeast(1), Color.argb(46, 255, 255, 255))
             }
-            setPadding(dp(12), dp(12), dp(12), dp(10))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
                 topMargin = dp(8)
             }
+            addView(header)
             addView(gifView)
             addView(roastTv)
+            addView(subtextTv)
             addView(exitBtn)
             addView(hideLink)
         }
@@ -405,10 +590,10 @@ class ReelsCounterFloatingService : Service() {
                 }
                 MotionEvent.ACTION_UP -> {
                     if (!moved) {
-                        if (isExpanded) {
-                            collapseRoastPopover()
+                        if (expandedMode != ExpandedMode.NONE) {
+                            collapsePopover(resumePlayback = true)
                         } else {
-                            openRoastPopover(autoCollapseAfterMs = null)
+                            openManualUtilityMenu()
                         }
                     } else {
                         snapToHorizontalEdge(wm, root, params)
@@ -428,37 +613,101 @@ class ReelsCounterFloatingService : Service() {
         }
     }
 
-    private fun openRoastPopover(autoCollapseAfterMs: Long?) {
-        isExpanded = true
+    private fun showMilestoneRoastCard(
+        caption: String,
+        drawable: Drawable?,
+        milestone: Int
+    ) {
+        expandedMode = ExpandedMode.MILESTONE_ROAST
         autoCollapseJob?.cancel()
-        val pick = roastMemeSelector.consumeNext(latestTodayCount)
-        roastTextView?.text = pick.formattedCaption
+
+        headerRow?.visibility = View.VISIBLE
+        badgeTextView?.text = "$milestone REELS"
+        badgeTextView?.setTextColor(Color.parseColor("#FFB020"))
+        roastGifView?.visibility = View.VISIBLE
+        roastTextView?.visibility = View.VISIBLE
+        roastTextView?.text = caption
+        receiptSubtextView?.visibility = View.GONE
+        exitButtonView?.text = "Exit App"
+        hideLinkView?.visibility = View.GONE
+
+        expandedPanel?.visibility = View.VISIBLE
+        bindGifDrawable(drawable)
+        refreshOverlayLayout()
+
+        scheduleAutoCollapse(MILESTONE_AUTO_COLLAPSE_MS)
+    }
+
+    private fun showNightReceiptCard(
+        todayCount: Int,
+        watchMinutes: Int,
+        daysPerYear: Double,
+        drawable: Drawable?
+    ) {
+        expandedMode = ExpandedMode.NIGHT_RECEIPT
+        autoCollapseJob?.cancel()
+
+        headerRow?.visibility = View.VISIBLE
+        badgeTextView?.text = "TONIGHT'S RECEIPT"
+        badgeTextView?.setTextColor(Color.parseColor("#FF4D6D"))
+        roastGifView?.visibility = if (drawable != null) View.VISIBLE else View.GONE
+        roastTextView?.visibility = View.VISIBLE
+        roastTextView?.text = "${watchMinutes}m lost · $todayCount reels today"
+        receiptSubtextView?.visibility = View.VISIBLE
+        receiptSubtextView?.text = String.format(
+            Locale.US,
+            "At this pace: %.1f days/year gone.",
+            daysPerYear
+        )
+        exitButtonView?.text = "Close App & Rest"
+        hideLinkView?.visibility = View.GONE
+
+        expandedPanel?.visibility = View.VISIBLE
+        bindGifDrawable(drawable)
+        refreshOverlayLayout()
+
+        scheduleAutoCollapse(RECEIPT_AUTO_COLLAPSE_MS)
+    }
+
+    private fun openManualUtilityMenu() {
+        expandedMode = ExpandedMode.MANUAL_MENU
+        autoCollapseJob?.cancel()
+        stopGifPlayback()
+
+        headerRow?.visibility = View.VISIBLE
+        badgeTextView?.text = "$latestTodayCount REELS TODAY"
+        badgeTextView?.setTextColor(Color.parseColor("#2EE59D"))
+        roastGifView?.visibility = View.GONE
+        roastTextView?.visibility = View.GONE
+        receiptSubtextView?.visibility = View.GONE
+        exitButtonView?.text = "Exit App"
+        hideLinkView?.visibility = View.VISIBLE
+
         expandedPanel?.visibility = View.VISIBLE
         refreshOverlayLayout()
 
-        gifLoadJob?.cancel()
-        gifLoadJob = serviceScope.launch {
-            val drawable = roastMemeMediaCache.loadDrawable(pick.meme, latestMood)
-            if (isExpanded) {
-                bindGifDrawable(drawable)
-                refreshOverlayLayout()
-            }
-        }
+        scheduleAutoCollapse(MANUAL_MENU_AUTO_COLLAPSE_MS)
+    }
 
-        if (autoCollapseAfterMs != null) {
-            autoCollapseJob = serviceScope.launch {
-                delay(autoCollapseAfterMs)
-                collapseRoastPopover()
-            }
+    private fun scheduleAutoCollapse(durationMs: Long) {
+        autoCollapseJob?.cancel()
+        autoCollapseJob = serviceScope.launch {
+            delay(durationMs)
+            collapsePopover(resumePlayback = true)
         }
     }
 
-    private fun collapseRoastPopover() {
-        isExpanded = false
+    private fun collapsePopover(resumePlayback: Boolean) {
+        val wasMilestone = expandedMode == ExpandedMode.MILESTONE_ROAST ||
+            expandedMode == ExpandedMode.NIGHT_RECEIPT
+        expandedMode = ExpandedMode.NONE
         autoCollapseJob?.cancel()
         stopGifPlayback()
         expandedPanel?.visibility = View.GONE
         refreshOverlayLayout()
+        if (wasMilestone) {
+            releaseMediaPauseIfHeld(resumePlayback = resumePlayback)
+        }
     }
 
     private fun refreshOverlayLayout() {
@@ -479,7 +728,7 @@ class ReelsCounterFloatingService : Service() {
         if (anim != null) {
             anim.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
             gifView.post {
-                if (isExpanded && activeAnimatedDrawable === anim) {
+                if (expandedMode != ExpandedMode.NONE && activeAnimatedDrawable === anim) {
                     anim.start()
                     gifView.invalidate()
                 }
@@ -519,8 +768,14 @@ class ReelsCounterFloatingService : Service() {
         mascotAvatarView = null
         countTextView = null
         expandedPanel = null
+        headerRow = null
+        badgeTextView = null
+        closeButtonView = null
         roastGifView = null
         roastTextView = null
+        receiptSubtextView = null
+        exitButtonView = null
+        hideLinkView = null
         layoutParams = null
     }
 
@@ -557,7 +812,10 @@ class ReelsCounterFloatingService : Service() {
     companion object {
         private const val TAG = "ReelsBubbleService"
         private const val NOTIFICATION_ID = NotificationIds.FLOATING_BUBBLE_FGS
-        private const val MILESTONE_AUTO_COLLAPSE_MS = 6_000L
+        private const val GIF_PRELOAD_TIMEOUT_MS = 4_000L
+        private const val MILESTONE_AUTO_COLLAPSE_MS = 9_000L
+        private const val RECEIPT_AUTO_COLLAPSE_MS = 11_000L
+        private const val MANUAL_MENU_AUTO_COLLAPSE_MS = 6_000L
         const val EXTRA_INITIAL_COUNT = "extra_initial_count"
         const val ACTION_STOP = "com.evertrail.doomscroll.bubble.STOP"
 

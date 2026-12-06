@@ -39,7 +39,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
 import com.evertrail.doomscroll.blocking.MediaSilencer
+import com.evertrail.doomscroll.blocking.SmartUnlockGateCard
+import com.evertrail.doomscroll.blocking.challenge.UnlockChallengeSelector
+import com.evertrail.doomscroll.blocking.nfc.NfcGateEvent
+import com.evertrail.doomscroll.blocking.nfc.NfcGateReader
+import com.evertrail.doomscroll.blocking.nfc.NfcHardwareState
 import com.evertrail.doomscroll.core.config.BlockingDefaults
+import com.evertrail.doomscroll.core.data.prefs.AppPreferences
 import com.evertrail.doomscroll.counter.AccessibilityAction
 import com.evertrail.doomscroll.counter.AccessibilityActionBus
 import com.evertrail.doomscroll.detector.TargetApps
@@ -53,6 +59,8 @@ import javax.inject.Inject
 
 /**
  * Full-screen Obsidian Sanctuary scheduled lock overlay (D1LockOverlayActivity).
+ * Routes "Break my rule" through the same zero-decision 1-challenge Unlock Gate
+ * so scheduled locks genuinely hold against impulse taps.
  */
 @AndroidEntryPoint
 class D1LockOverlayActivity : ComponentActivity() {
@@ -66,18 +74,48 @@ class D1LockOverlayActivity : ComponentActivity() {
     @Inject
     lateinit var mediaSilencer: MediaSilencer
 
+    @Inject
+    lateinit var challengeSelector: UnlockChallengeSelector
+
+    @Inject
+    lateinit var appPreferences: AppPreferences
+
+    private lateinit var nfcGateReader: NfcGateReader
+
     private val sourceAppIdState = mutableStateOf("")
     private val scheduleLabelState = mutableStateOf("Scheduled Lock")
     private val endMinuteState = mutableIntStateOf(0)
     private val scheduleIdState = mutableLongStateOf(-1L)
+    private val nfcHardwareState = mutableStateOf(NfcHardwareState.NO_HARDWARE)
+    private val showUnlockGateState = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         applyIntent(intent)
 
+        nfcGateReader = NfcGateReader(
+            activity = this,
+            onEvent = { event ->
+                runOnUiThread {
+                    when (event) {
+                        is NfcGateEvent.StateChanged -> nfcHardwareState.value = event.state
+                        NfcGateEvent.TagDiscovered -> {
+                            if (showUnlockGateState.value && appPreferences.nfcTagPreferred) {
+                                pauseScheduleForTenMinutes()
+                            }
+                        }
+                    }
+                }
+            }
+        )
+
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                leaveApp()
+                if (showUnlockGateState.value) {
+                    showUnlockGateState.value = false
+                } else {
+                    leaveApp()
+                }
             }
         })
 
@@ -106,79 +144,94 @@ class D1LockOverlayActivity : ComponentActivity() {
                         .navigationBarsPadding()
                         .padding(horizontal = 24.dp, vertical = 20.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                    if (showUnlockGateState.value) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
                         ) {
-                            DoomMascotHero(mood = MascotMood.JUDGING, size = 160.dp)
+                            SmartUnlockGateCard(
+                                nfcState = nfcHardwareState.value,
+                                nfcPreferred = appPreferences.nfcTagPreferred,
+                                challengeSelector = challengeSelector,
+                                onVerified = ::pauseScheduleForTenMinutes,
+                                onCancel = { showUnlockGateState.value = false }
+                            )
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
+                                DoomMascotHero(mood = MascotMood.JUDGING, size = 160.dp)
+
+                                Text(
+                                    text = scheduleLabelState.value.uppercase(),
+                                    style = MaterialTheme.typography.headlineLarge,
+                                    color = ObsidianColors.TextPrimary,
+                                    textAlign = TextAlign.Center
+                                )
+
+                                Text(
+                                    text = "You set this rule yourself. Stick to it.",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = ObsidianColors.TextSecondary,
+                                    textAlign = TextAlign.Center
+                                )
+
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(ObsidianColors.Surface1)
+                                        .border(1.dp, ObsidianColors.Amber.copy(alpha = 0.45f), CircleShape)
+                                        .padding(horizontal = 16.dp, vertical = 9.dp)
+                                ) {
+                                    Text(
+                                        text = "LOCKED UNTIL $endLabel",
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = ObsidianColors.Amber
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(8.dp))
+
+                                Button(
+                                    onClick = ::leaveApp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(56.dp),
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color(0xFFF5F7FA),
+                                        contentColor = Color(0xFF060709)
+                                    )
+                                ) {
+                                    Text(
+                                        text = "← Leave $appName",
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
 
                             Text(
-                                text = scheduleLabelState.value.uppercase(),
-                                style = MaterialTheme.typography.headlineLarge,
-                                color = ObsidianColors.TextPrimary,
-                                textAlign = TextAlign.Center
-                            )
-
-                            Text(
-                                text = "You set this rule yourself. Stick to it.",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = ObsidianColors.TextSecondary,
-                                textAlign = TextAlign.Center
-                            )
-
-                            Box(
+                                text = "Need ${BlockingDefaults.D1_LOCK_PAUSE_MINUTES} more minutes?",
+                                fontSize = 12.sp,
+                                color = ObsidianColors.TextMuted,
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(ObsidianColors.Surface1)
-                                    .border(1.dp, ObsidianColors.Amber.copy(alpha = 0.45f), CircleShape)
-                                    .padding(horizontal = 16.dp, vertical = 9.dp)
-                            ) {
-                                Text(
-                                    text = "LOCKED UNTIL $endLabel",
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = ObsidianColors.Amber
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            Button(
-                                onClick = ::leaveApp,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(56.dp),
-                                shape = CircleShape,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(0xFFF5F7FA),
-                                    contentColor = Color(0xFF060709)
-                                )
-                            ) {
-                                Text(
-                                    text = "← Leave $appName",
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
+                                    .clickable { showUnlockGateState.value = true }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                            )
                         }
-
-                        Text(
-                            text = "Break my rule (${BlockingDefaults.D1_LOCK_PAUSE_MINUTES}m pause)",
-                            fontSize = 12.sp,
-                            color = ObsidianColors.TextMuted,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable(onClick = ::pauseScheduleForTenMinutes)
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                        )
                     }
                 }
             }
@@ -189,6 +242,16 @@ class D1LockOverlayActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         applyIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        nfcGateReader.start()
+    }
+
+    override fun onPause() {
+        nfcGateReader.stop()
+        super.onPause()
     }
 
     override fun onStart() {
@@ -223,6 +286,7 @@ class D1LockOverlayActivity : ComponentActivity() {
     }
 
     private fun pauseScheduleForTenMinutes() {
+        showUnlockGateState.value = false
         mediaSilencer.releaseFocus(this)
         lifecycleScope.launch {
             val id = scheduleIdState.longValue

@@ -70,12 +70,12 @@ private fun DoomScrollApp(
     val blockUiState by viewModel.blockUiState.collectAsStateWithLifecycle()
     val accessibilityConnected by viewModel.accessibilityConnected.collectAsStateWithLifecycle()
     val bubbleEnabled by viewModel.bubbleEnabled.collectAsStateWithLifecycle()
+    val nfcTagPreferred by viewModel.nfcTagPreferred.collectAsStateWithLifecycle()
     val lockSchedules by viewModel.lockSchedules.collectAsStateWithLifecycle()
     val weeklyStats by viewModel.weeklyStats.collectAsStateWithLifecycle()
     val todayGuess by viewModel.todayGuess.collectAsStateWithLifecycle()
     val dailyGoal by viewModel.dailyGoal.collectAsStateWithLifecycle()
     val memeLanguageState by viewModel.memeLanguageState.collectAsStateWithLifecycle()
-    val currentRoastPick by viewModel.currentRoastPick.collectAsStateWithLifecycle()
     val remoteRulesUrl by viewModel.remoteRulesUrl.collectAsStateWithLifecycle()
     val remoteSyncStatus by viewModel.remoteSyncStatus.collectAsStateWithLifecycle()
     val remoteRoastUrl by viewModel.remoteRoastUrl.collectAsStateWithLifecycle()
@@ -131,14 +131,11 @@ private fun DoomScrollApp(
                 weeklyStats = weeklyStats,
                 blockingConfig = blockingConfig,
                 blockUiState = blockUiState,
-                roastPick = currentRoastPick,
-                roastMemeMediaCache = viewModel.roastMemeMediaCache,
                 todayGuess = todayGuess,
                 permissions = permissions,
                 accessibilityConnected = accessibilityConnected,
                 onOpenSettings = { showSettings = true },
-                onCycleRoast = viewModel::nextRoastPreview,
-                onLockAllNow = { viewModel.activateHardBlock(15L) },
+                onLockAllNow = { viewModel.activateHardBlock(30L) },
                 onClearHardBlock = viewModel::clearHardBlock,
                 onEnableShield = { viewModel.toggleBlocking(true) },
                 onOpenSealedGuess = { hasGuess ->
@@ -151,6 +148,7 @@ private fun DoomScrollApp(
                 blockUiState = blockUiState,
                 lockSchedules = lockSchedules,
                 onToggleBlocking = viewModel::toggleBlocking,
+                onApplyShieldMode = viewModel::applyShieldMode,
                 onAdjustAllowedReels = viewModel::adjustAllowedReels,
                 onAdjustWindowMinutes = viewModel::adjustWindowMinutes,
                 onAdjustCooldownMinutes = viewModel::adjustCooldownMinutes,
@@ -184,6 +182,7 @@ private fun DoomScrollApp(
         SettingsSheet(
             permissions = permissions,
             bubbleEnabled = bubbleEnabled,
+            nfcTagPreferred = nfcTagPreferred,
             dailyGoal = dailyGoal,
             memeLanguageState = memeLanguageState,
             remoteRulesUrl = remoteRulesUrl,
@@ -192,7 +191,8 @@ private fun DoomScrollApp(
             remoteRoastSyncStatus = remoteRoastSyncStatus,
             onDismiss = { showSettings = false },
             onToggleBubble = viewModel::toggleBubbleEnabled,
-            onAdjustDailyGoal = viewModel::adjustDailyGoal,
+            onToggleNfcTagPreferred = viewModel::toggleNfcTagPreferred,
+            onSetDailyGoal = viewModel::setDailyGoal,
             onSelectLanguage = viewModel::selectMemeLanguage,
             onResetAutoLanguage = viewModel::resetMemeLanguageAutoDetect,
             onGrantAccessibility = {
