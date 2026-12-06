@@ -37,6 +37,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.evertrail.doomscroll.blocking.BlockDecision
 import com.evertrail.doomscroll.detector.TargetApps
 import com.evertrail.doomscroll.ui.MainViewModel
 import dagger.hilt.android.AndroidEntryPoint
@@ -63,6 +64,7 @@ private fun FunctionalShellScreen(
     val todayCount by viewModel.todayCount.collectAsStateWithLifecycle()
     val todaySplits by viewModel.todaySplits.collectAsStateWithLifecycle()
     val blockingConfig by viewModel.blockingConfig.collectAsStateWithLifecycle()
+    val blockUiState by viewModel.blockUiState.collectAsStateWithLifecycle()
     val accessibilityConnected by viewModel.accessibilityConnected.collectAsStateWithLifecycle()
     val liveScrollState by viewModel.liveScrollState.collectAsStateWithLifecycle()
     val bubbleRunning by viewModel.bubbleRunning.collectAsStateWithLifecycle()
@@ -94,7 +96,7 @@ private fun FunctionalShellScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "DoomScroll — Functional Shell (Phase 3)",
+                text = "DoomScroll — Functional Shell (Phase 4)",
                 style = MaterialTheme.typography.titleLarge
             )
 
@@ -146,25 +148,49 @@ private fun FunctionalShellScreen(
             }
 
             Card(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column {
-                        Text("Blocking Enabled", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "Limit: ${blockingConfig.reelsAllowedCount} reels / " +
-                                "${blockingConfig.reelsAllowedValidForMillis / 60_000}m",
-                            style = MaterialTheme.typography.bodySmall
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("Blocking Engine", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "State: ${blockUiState.status} • Remaining: ${blockUiState.remainingReels}/${blockingConfig.reelsAllowedCount}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Text(
+                                "Window: ${blockingConfig.reelsAllowedValidForMillis / 60_000}m • Cooldown: ${blockingConfig.cooldownTimeInMillis / 60_000}m",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Switch(
+                            checked = blockingConfig.isBlockEnabled,
+                            onCheckedChange = viewModel::toggleBlocking
                         )
                     }
-                    Switch(
-                        checked = blockingConfig.isBlockEnabled,
-                        onCheckedChange = viewModel::toggleBlocking
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { viewModel.adjustAllowedReels(-5) }) { Text("-5 Limit") }
+                        OutlinedButton(onClick = { viewModel.adjustAllowedReels(+5) }) { Text("+5 Limit") }
+                        OutlinedButton(onClick = { viewModel.adjustCooldownMinutes(30) }) { Text("+30m CD") }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { viewModel.activateHardBlock(15L) }) { Text("Hard Block 15m") }
+                        OutlinedButton(onClick = { viewModel.pauseBlocking(5L) }) { Text("Pause 5m") }
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.blockOverlayLauncher.launch(
+                                    context,
+                                    TargetApps.INSTAGRAM,
+                                    BlockDecision.SHOW_REELS_EXHAUSTED
+                                )
+                            }
+                        ) { Text("Test Overlay") }
+                    }
                 }
             }
 

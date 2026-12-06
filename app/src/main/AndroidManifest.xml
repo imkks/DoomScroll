@@ -53,6 +53,13 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".blocking.BlockReelsOverlayActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.DoomScroll.TranslucentOverlay" />
+
         <service
             android:name=".counter.ReelsAccessibilityService"
             android:exported="false"

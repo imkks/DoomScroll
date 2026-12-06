@@ -6,12 +6,17 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
+import android.widget.Toast
 import androidx.core.content.ContextCompat
+import com.evertrail.doomscroll.blocking.BlockEngine
+import com.evertrail.doomscroll.blocking.BlockOverlayLauncher
 import com.evertrail.doomscroll.bubble.FloatingBubbleController
 import com.evertrail.doomscroll.detector.FacebookReelsDetector
 import com.evertrail.doomscroll.detector.InstagramReelsDetector
@@ -53,6 +58,14 @@ class ReelsAccessibilityService : AccessibilityService() {
     @Inject
     lateinit var widgetUpdater: WidgetUpdater
 
+    @Inject
+    lateinit var blockEngine: BlockEngine
+
+    @Inject
+    lateinit var blockOverlayLauncher: BlockOverlayLauncher
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val targetEventChannel = Channel<String>(capacity = Channel.CONFLATED)
     private val restartTimestamps = ArrayDeque<Long>()
@@ -80,8 +93,22 @@ class ReelsAccessibilityService : AccessibilityService() {
 
         registerScreenReceiver()
         startActionCollector()
-        reelsScrollManager.onReelCounted = { _, _ ->
+        reelsScrollManager.onReelCounted = { appId, _ ->
             widgetUpdater.refreshAsync()
+            serviceScope.launch {
+                val enforcement = blockEngine.checkAndEnforce()
+                if (enforcement.decision != null) {
+                    blockOverlayLauncher.launch(this@ReelsAccessibilityService, appId, enforcement.decision)
+                } else if (enforcement.shouldWarnFiveReelsLeft) {
+                    mainHandler.post {
+                        Toast.makeText(
+                            this@ReelsAccessibilityService,
+                            "5 reels left before cooldown",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
         }
         widgetUpdater.refreshAsync()
         startDetectionLoop()
@@ -174,6 +201,11 @@ class ReelsAccessibilityService : AccessibilityService() {
 
         val videoId = detection.videoIdentifier
         if (detection.isDetected && !videoId.isNullOrBlank()) {
+            val enforcement = blockEngine.checkAndEnforce()
+            if (enforcement.decision != null) {
+                blockOverlayLauncher.launch(this, pkg, enforcement.decision)
+                return
+            }
             floatingBubbleController.showIfEligible(
                 context = this,
                 initialCount = reelsScrollManager.liveState.value.todayReelCount

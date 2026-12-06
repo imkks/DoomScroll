@@ -2,6 +2,9 @@ package com.evertrail.doomscroll.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.evertrail.doomscroll.blocking.BlockEngine
+import com.evertrail.doomscroll.blocking.BlockOverlayLauncher
+import com.evertrail.doomscroll.blocking.BlockUiState
 import com.evertrail.doomscroll.bubble.FloatingBubbleController
 import com.evertrail.doomscroll.bubble.ReelsCounterFloatingService
 import com.evertrail.doomscroll.core.data.db.entity.DailyReelsAppSplitEntity
@@ -21,6 +24,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -32,6 +36,8 @@ class MainViewModel @Inject constructor(
     private val reelsScrollManager: ReelsScrollManager,
     private val appPreferences: AppPreferences,
     private val widgetUpdater: WidgetUpdater,
+    private val blockEngine: BlockEngine,
+    val blockOverlayLauncher: BlockOverlayLauncher,
     val floatingBubbleController: FloatingBubbleController,
     val permissionChecker: PermissionChecker
 ) : ViewModel() {
@@ -55,6 +61,13 @@ class MainViewModel @Inject constructor(
     val blockingConfig: StateFlow<UserBlockingConfigEntity> = blockingRepository.observeConfig()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UserBlockingConfigEntity())
 
+    val blockUiState: StateFlow<BlockUiState> = combine(
+        blockingRepository.observeConfig(),
+        reelsRepository.observeTotalCountForDate()
+    ) { _, _ ->
+        blockEngine.currentUiState()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BlockUiState())
+
     fun refreshPermissions() {
         _permissions.value = permissionChecker.snapshot()
     }
@@ -72,7 +85,50 @@ class MainViewModel @Inject constructor(
 
     fun toggleBlocking(enabled: Boolean) {
         viewModelScope.launch {
-            blockingRepository.updateConfig { it.copy(isBlockEnabled = enabled) }
+            if (enabled) {
+                blockingRepository.updateConfig { it.copy(isBlockEnabled = true) }
+            } else {
+                blockEngine.disableBlocking()
+            }
+            widgetUpdater.refreshNow()
+        }
+    }
+
+    fun adjustAllowedReels(delta: Int) {
+        viewModelScope.launch {
+            blockingRepository.updateConfig {
+                it.copy(reelsAllowedCount = it.reelsAllowedCount + delta)
+            }
+            widgetUpdater.refreshNow()
+        }
+    }
+
+    fun adjustWindowMinutes(deltaMin: Long) {
+        viewModelScope.launch {
+            blockingRepository.updateConfig {
+                it.copy(reelsAllowedValidForMillis = it.reelsAllowedValidForMillis + deltaMin * 60_000L)
+            }
+        }
+    }
+
+    fun adjustCooldownMinutes(deltaMin: Long) {
+        viewModelScope.launch {
+            blockingRepository.updateConfig {
+                it.copy(cooldownTimeInMillis = it.cooldownTimeInMillis + deltaMin * 60_000L)
+            }
+        }
+    }
+
+    fun activateHardBlock(minutes: Long = 15L) {
+        viewModelScope.launch {
+            blockEngine.activateHardBlock(minutes * 60_000L)
+            widgetUpdater.refreshNow()
+        }
+    }
+
+    fun pauseBlocking(minutes: Long = 5L) {
+        viewModelScope.launch {
+            blockEngine.pauseBlocking(minutes * 60_000L)
             widgetUpdater.refreshNow()
         }
     }
