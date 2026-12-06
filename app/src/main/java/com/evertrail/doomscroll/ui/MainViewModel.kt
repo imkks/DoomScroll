@@ -3,10 +3,8 @@ package com.evertrail.doomscroll.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.evertrail.doomscroll.blocking.BlockEngine
-import com.evertrail.doomscroll.blocking.BlockOverlayLauncher
 import com.evertrail.doomscroll.blocking.BlockUiState
 import com.evertrail.doomscroll.bubble.FloatingBubbleController
-import com.evertrail.doomscroll.bubble.ReelsCounterFloatingService
 import com.evertrail.doomscroll.core.config.DetectorRules
 import com.evertrail.doomscroll.core.config.DetectorRulesStore
 import com.evertrail.doomscroll.core.config.RemoteDetectorConfigFetcher
@@ -20,17 +18,12 @@ import com.evertrail.doomscroll.core.data.repository.ReelsRepository
 import com.evertrail.doomscroll.core.permission.PermissionChecker
 import com.evertrail.doomscroll.core.permission.PermissionSnapshot
 import com.evertrail.doomscroll.counter.ReelsAccessibilityService
-import com.evertrail.doomscroll.counter.ReelsScrollManager
-import com.evertrail.doomscroll.counter.ScrollLiveState
-import com.evertrail.doomscroll.counter.fallback.FallbackReelsCounterService
 import com.evertrail.doomscroll.counter.fallback.FallbackTierController
-import com.evertrail.doomscroll.detector.TargetApps
 import com.evertrail.doomscroll.engagement.SealedGuessManager
 import com.evertrail.doomscroll.engagement.StatsCalculator
 import com.evertrail.doomscroll.engagement.WeeklyStats
 import com.evertrail.doomscroll.lock.D1LockAlarmScheduler
 import com.evertrail.doomscroll.lock.D1LockController
-import com.evertrail.doomscroll.lock.D1LockOverlayLauncher
 import com.evertrail.doomscroll.meme.MemeLanguage
 import com.evertrail.doomscroll.meme.MemeLanguageState
 import com.evertrail.doomscroll.meme.MemeLanguageVoter
@@ -46,6 +39,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.ZonedDateTime
@@ -55,7 +49,6 @@ import javax.inject.Inject
 class MainViewModel @Inject constructor(
     private val reelsRepository: ReelsRepository,
     private val blockingRepository: BlockingRepository,
-    private val reelsScrollManager: ReelsScrollManager,
     private val appPreferences: AppPreferences,
     private val widgetUpdater: WidgetUpdater,
     private val blockEngine: BlockEngine,
@@ -69,8 +62,6 @@ class MainViewModel @Inject constructor(
     private val roastMemeCatalogStore: RoastMemeCatalogStore,
     private val roastMemeSelector: RoastMemeSelector,
     private val roastMemeCatalogFetcher: RoastMemeCatalogFetcher,
-    val d1LockOverlayLauncher: D1LockOverlayLauncher,
-    val blockOverlayLauncher: BlockOverlayLauncher,
     val floatingBubbleController: FloatingBubbleController,
     val fallbackTierController: FallbackTierController,
     val permissionChecker: PermissionChecker
@@ -80,17 +71,13 @@ class MainViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val accessibilityConnected: StateFlow<Boolean> = ReelsAccessibilityService.isConnected
-    val foregroundPackage: StateFlow<String?> = ReelsAccessibilityService.foregroundPackage
-    val liveScrollState: StateFlow<ScrollLiveState> = reelsScrollManager.liveState
-    val bubbleRunning: StateFlow<Boolean> = ReelsCounterFloatingService.isRunning
-    val fallbackRunning: StateFlow<Boolean> = FallbackReelsCounterService.isRunning
 
     val detectorRules: StateFlow<DetectorRules> = detectorRulesStore.rules
 
     private val _remoteRulesUrl = MutableStateFlow(appPreferences.remoteRulesUrl)
     val remoteRulesUrl: StateFlow<String> = _remoteRulesUrl.asStateFlow()
 
-    private val _remoteSyncStatus = MutableStateFlow("Idle")
+    private val _remoteSyncStatus = MutableStateFlow("Up to date")
     val remoteSyncStatus: StateFlow<String> = _remoteSyncStatus.asStateFlow()
 
     val memeLanguageState: StateFlow<MemeLanguageState> = memeLanguageVoter.state
@@ -99,16 +86,13 @@ class MainViewModel @Inject constructor(
     private val _remoteRoastUrl = MutableStateFlow(appPreferences.remoteRoastCatalogUrl)
     val remoteRoastUrl: StateFlow<String> = _remoteRoastUrl.asStateFlow()
 
-    private val _remoteRoastSyncStatus = MutableStateFlow("Idle")
+    private val _remoteRoastSyncStatus = MutableStateFlow("Bundled")
     val remoteRoastSyncStatus: StateFlow<String> = _remoteRoastSyncStatus.asStateFlow()
 
     private val _roastRefreshTick = MutableStateFlow(0L)
 
     private val _dailyGoal = MutableStateFlow(appPreferences.dailyLimitGoal)
     val dailyGoal: StateFlow<Int> = _dailyGoal.asStateFlow()
-
-    private val _fallbackEnabled = MutableStateFlow(appPreferences.fallbackCounterEnabled)
-    val fallbackEnabled: StateFlow<Boolean> = _fallbackEnabled.asStateFlow()
 
     private val _bubbleEnabled = MutableStateFlow(appPreferences.floatingBubbleEnabled)
     val bubbleEnabled: StateFlow<Boolean> = _bubbleEnabled.asStateFlow()
@@ -121,6 +105,10 @@ class MainViewModel @Inject constructor(
 
     val todaySplits: StateFlow<List<DailyReelsAppSplitEntity>> = reelsRepository.observeDailySplits()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val todayWatchMinutes: StateFlow<Int> = todaySplits
+        .map { splits -> (splits.sumOf { it.viewDurationMs } / 60_000L).toInt() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     val blockingConfig: StateFlow<UserBlockingConfigEntity> = blockingRepository.observeConfig()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UserBlockingConfigEntity())
@@ -158,17 +146,6 @@ class MainViewModel @Inject constructor(
 
     fun refreshPermissions() {
         _permissions.value = permissionChecker.snapshot()
-    }
-
-    fun simulateReel(appId: String = TargetApps.INSTAGRAM) {
-        viewModelScope.launch {
-            reelsRepository.recordReelEvent(
-                appId = appId,
-                eventTimestampMs = System.currentTimeMillis(),
-                initialDwellMs = 3_000L
-            )
-            widgetUpdater.refreshNow()
-        }
     }
 
     fun toggleBlocking(enabled: Boolean) {
@@ -226,29 +203,28 @@ class MainViewModel @Inject constructor(
         _dailyGoal.value = appPreferences.dailyLimitGoal
     }
 
-    fun pauseBlocking(minutes: Long = 5L) {
-        viewModelScope.launch {
-            blockEngine.pauseBlocking(minutes * 60_000L)
-            widgetUpdater.refreshNow()
-        }
-    }
-
     fun toggleBubbleEnabled(enabled: Boolean) {
         appPreferences.floatingBubbleEnabled = enabled
         _bubbleEnabled.value = enabled
     }
 
-    fun toggleFallbackEnabled(enabled: Boolean) {
-        appPreferences.fallbackCounterEnabled = enabled
-        _fallbackEnabled.value = enabled
-    }
-
     fun addBedtimeSchedule() {
         viewModelScope.launch {
             d1LockController.addSchedule(
-                label = "Bedtime Lock",
+                label = "Sleep Lock",
                 startMinuteOfDay = 22 * 60,
                 endMinuteOfDay = 7 * 60
+            )
+            d1LockAlarmScheduler.rescheduleNextBoundary()
+        }
+    }
+
+    fun addDeepWorkSchedule() {
+        viewModelScope.launch {
+            d1LockController.addSchedule(
+                label = "Deep Work",
+                startMinuteOfDay = 9 * 60,
+                endMinuteOfDay = 12 * 60
             )
             d1LockAlarmScheduler.rescheduleNextBoundary()
         }
@@ -260,7 +236,7 @@ class MainViewModel @Inject constructor(
             val startMin = now.hour * 60 + now.minute
             val endMin = (startMin + 60) % 1440
             d1LockController.addSchedule(
-                label = "Focus Lock (1h)",
+                label = "1h Focus Lock",
                 startMinuteOfDay = startMin,
                 endMinuteOfDay = endMin
             )
@@ -282,29 +258,6 @@ class MainViewModel @Inject constructor(
         }
     }
 
-    fun updateRemoteRulesUrl(url: String) {
-        appPreferences.remoteRulesUrl = url
-        _remoteRulesUrl.value = appPreferences.remoteRulesUrl
-    }
-
-    fun syncRemoteDetectorRules() {
-        viewModelScope.launch {
-            _remoteSyncStatus.value = "Syncing..."
-            _remoteSyncStatus.value = when (val result = remoteDetectorConfigFetcher.sync()) {
-                is RemoteSyncResult.Updated -> "Updated to v${result.version}"
-                RemoteSyncResult.NotModified -> "Up to date (304)"
-                RemoteSyncResult.SkippedNoUrl -> "No HTTPS URL configured"
-                is RemoteSyncResult.Rejected -> "Rejected: ${result.reason}"
-                is RemoteSyncResult.NetworkError -> "Error: ${result.reason}"
-            }
-        }
-    }
-
-    fun resetDetectorRulesToBundled() {
-        val bundled = detectorRulesStore.resetToBundled()
-        _remoteSyncStatus.value = "Reset to bundled v${bundled.version}"
-    }
-
     fun selectMemeLanguage(language: MemeLanguage) {
         memeLanguageVoter.selectLanguageManually(language)
     }
@@ -318,6 +271,24 @@ class MainViewModel @Inject constructor(
         _roastRefreshTick.value++
     }
 
+    fun updateRemoteRulesUrl(url: String) {
+        appPreferences.remoteRulesUrl = url
+        _remoteRulesUrl.value = appPreferences.remoteRulesUrl
+    }
+
+    fun syncRemoteDetectorRules() {
+        viewModelScope.launch {
+            _remoteSyncStatus.value = "Syncing..."
+            _remoteSyncStatus.value = when (val result = remoteDetectorConfigFetcher.sync()) {
+                is RemoteSyncResult.Updated -> "Updated v${result.version}"
+                RemoteSyncResult.NotModified -> "Up to date"
+                RemoteSyncResult.SkippedNoUrl -> "No URL set"
+                is RemoteSyncResult.Rejected -> "Rejected"
+                is RemoteSyncResult.NetworkError -> "Offline"
+            }
+        }
+    }
+
     fun updateRemoteRoastUrl(url: String) {
         appPreferences.remoteRoastCatalogUrl = url
         _remoteRoastUrl.value = appPreferences.remoteRoastCatalogUrl
@@ -327,17 +298,12 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch {
             _remoteRoastSyncStatus.value = "Syncing..."
             _remoteRoastSyncStatus.value = when (val result = roastMemeCatalogFetcher.sync()) {
-                is RemoteSyncResult.Updated -> "Updated to v${result.version}"
-                RemoteSyncResult.NotModified -> "Up to date (304)"
-                RemoteSyncResult.SkippedNoUrl -> "No HTTPS URL configured"
-                is RemoteSyncResult.Rejected -> "Rejected: ${result.reason}"
-                is RemoteSyncResult.NetworkError -> "Error: ${result.reason}"
+                is RemoteSyncResult.Updated -> "Updated v${result.version}"
+                RemoteSyncResult.NotModified -> "Up to date"
+                RemoteSyncResult.SkippedNoUrl -> "No URL set"
+                is RemoteSyncResult.Rejected -> "Rejected"
+                is RemoteSyncResult.NetworkError -> "Offline"
             }
         }
-    }
-
-    fun resetRoastCatalogToBundled() {
-        val bundled = roastMemeCatalogStore.resetToBundled()
-        _remoteRoastSyncStatus.value = "Reset to bundled v${bundled.version}"
     }
 }

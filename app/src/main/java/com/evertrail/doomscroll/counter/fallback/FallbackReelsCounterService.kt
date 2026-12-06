@@ -21,6 +21,8 @@ import com.evertrail.doomscroll.DoomScrollApplication
 import com.evertrail.doomscroll.MainActivity
 import com.evertrail.doomscroll.R
 import com.evertrail.doomscroll.core.config.NotificationIds
+import com.evertrail.doomscroll.core.notification.MascotNotificationHelper
+import com.evertrail.doomscroll.ui.components.MascotMood
 import com.evertrail.doomscroll.blocking.BlockEngine
 import com.evertrail.doomscroll.blocking.BlockOverlayLauncher
 import com.evertrail.doomscroll.bubble.FloatingBubbleController
@@ -319,10 +321,13 @@ class FallbackReelsCounterService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, DoomScrollApplication.CHANNEL_FOREGROUND)
-            .setContentTitle(getString(R.string.app_name))
-            .setContentText("Fallback reel counter active (Accessibility off)")
-            .setSmallIcon(android.R.drawable.ic_menu_recent_history)
+            .setContentTitle("DoomScroll backup shield active")
+            .setContentText("Watching short-form feeds in the background")
+            .setSmallIcon(R.drawable.ic_stat_mascot)
+            .setLargeIcon(MascotNotificationHelper.largeIconForMood(this, MascotMood.FRESH))
+            .setColor(MascotNotificationHelper.accentArgb(MascotMood.FRESH))
             .setOngoing(true)
+            .setSilent(true)
             .setContentIntent(pendingIntent)
             .build()
     }

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Obsidian Brain-Ghost body -->
+    <path
+        android:fillColor="#1A1F29"
+        android:strokeColor="#3CF2A4"
+        android:strokeWidth="1.5"
+        android:pathData="M54,24 C39,24 29,35 29,50 L29,76 C29,80 33,82 36,80 L41,77 C44,75 47,75 50,77 L54,79 L58,77 C61,75 64,75 67,77 L72,80 C75,82 79,80 79,76 L79,50 C79,35 69,24 54,24 Z" />
+    <!-- Glowing mint brain ridges -->
+    <path
+        android:strokeColor="#3CF2A4"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M54,30 L54,43 M44,33 C40,34 39,39 43,41 C46,42 49,40 49,37 M64,33 C68,34 69,39 65,41 C62,42 59,40 59,37 M40,42 C37,43 38,47 42,47 M68,42 C71,43 70,47 66,47" />
+    <!-- Expressive glowing mint eyes -->
+    <path
+        android:fillColor="#3CF2A4"
+        android:pathData="M43,57a6,6 0,1 1,0 0.01z" />
+    <path
+        android:fillColor="#3CF2A4"
+        android:pathData="M65,57a6,6 0,1 1,0 0.01z" />
+    <path
+        android:fillColor="#060709"
+        android:pathData="M44.5,56a2.4,2.4 0,1 1,0 0.01z" />
+    <path
+        android:fillColor="#060709"
+        android:pathData="M66.5,56a2.4,2.4 0,1 1,0 0.01z" />
+    <!-- Confident smirk -->
+    <path
+        android:strokeColor="#3CF2A4"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:pathData="M48,68 Q54,72 60,68" />
+</vector>

@@ -3,12 +3,14 @@ package com.evertrail.doomscroll.bubble
 import android.annotation.SuppressLint
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
@@ -19,7 +21,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
@@ -28,11 +30,14 @@ import com.evertrail.doomscroll.MainActivity
 import com.evertrail.doomscroll.R
 import com.evertrail.doomscroll.core.config.BlockingDefaults
 import com.evertrail.doomscroll.core.config.NotificationIds
+import com.evertrail.doomscroll.core.data.prefs.AppPreferences
 import com.evertrail.doomscroll.core.data.repository.BlockingRepository
 import com.evertrail.doomscroll.core.data.repository.ReelsRepository
+import com.evertrail.doomscroll.core.notification.MascotNotificationHelper
 import com.evertrail.doomscroll.counter.AccessibilityAction
 import com.evertrail.doomscroll.counter.AccessibilityActionBus
 import com.evertrail.doomscroll.meme.RoastMemeSelector
+import com.evertrail.doomscroll.ui.components.MascotMood
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,8 +52,9 @@ import javax.inject.Inject
 import kotlin.math.abs
 
 /**
- * Draggable overlay bubble showing live today reel count while inside a tracked short-form app.
- * Mirrors com.brainrot.android.floating_bubble.ReelsCounterFloatingService (minimal functional UI).
+ * Draggable on-screen Obsidian Mascot Counter Pill displayed while watching short-form reels.
+ * Compact pill shows the live mood-reactive mascot face + bold tabular count; tapping opens
+ * a sharp roast popover with a high-contrast Exit App CTA and quiet Hide 15m link.
  */
 @AndroidEntryPoint
 class ReelsCounterFloatingService : Service() {
@@ -58,6 +64,9 @@ class ReelsCounterFloatingService : Service() {
 
     @Inject
     lateinit var blockingRepository: BlockingRepository
+
+    @Inject
+    lateinit var appPreferences: AppPreferences
 
     @Inject
     lateinit var floatingBubbleController: FloatingBubbleController
@@ -72,9 +81,10 @@ class ReelsCounterFloatingService : Service() {
 
     private var windowManager: WindowManager? = null
     private var rootView: LinearLayout? = null
+    private var pillContainer: LinearLayout? = null
+    private var mascotImageView: ImageView? = null
     private var countTextView: TextView? = null
     private var expandedPanel: LinearLayout? = null
-    private var detailTextView: TextView? = null
     private var roastTextView: TextView? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var isExpanded = false
@@ -94,7 +104,10 @@ class ReelsCounterFloatingService : Service() {
             return START_NOT_STICKY
         }
 
-        val notification = buildForegroundNotification()
+        val initialCount = (intent?.getIntExtra(EXTRA_INITIAL_COUNT, -1) ?: -1).coerceAtLeast(0)
+        latestTodayCount = initialCount
+        val initialMood = MascotMood.resolve(initialCount, appPreferences.dailyLimitGoal)
+        val notification = buildForegroundNotification(initialCount, initialMood)
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startForeground(
@@ -117,12 +130,11 @@ class ReelsCounterFloatingService : Service() {
         }
 
         _isRunning.value = true
-        val initialCount = intent?.getIntExtra(EXTRA_INITIAL_COUNT, -1) ?: -1
         if (rootView == null) {
-            attachBubbleView(initialCount.coerceAtLeast(0))
+            attachBubbleView(initialCount, initialMood)
             observeLiveStats()
-        } else if (initialCount >= 0) {
-            countTextView?.text = initialCount.toString()
+        } else {
+            updatePillAppearance(initialCount, initialMood)
         }
 
         return START_NOT_STICKY
@@ -144,94 +156,146 @@ class ReelsCounterFloatingService : Service() {
                 Pair(todayCount, blockConfig)
             }.collect { (todayCount, blockConfig) ->
                 latestTodayCount = todayCount
-                countTextView?.text = todayCount.toString()
-                val limitText = if (blockConfig.isBlockEnabled) {
-                    "Limit: ${blockConfig.reelsAllowedCount} reels"
+                val limitRef = if (blockConfig.isBlockEnabled) {
+                    blockConfig.reelsAllowedCount.coerceAtLeast(1)
                 } else {
-                    "Blocking OFF"
+                    appPreferences.dailyLimitGoal
                 }
-                detailTextView?.text = "Today: $todayCount reels\n$limitText"
+                val mood = MascotMood.resolve(todayCount, limitRef)
+                updatePillAppearance(todayCount, mood)
                 roastTextView?.text = roastMemeSelector.peekNext(todayCount).formattedCaption
+                val nm = getSystemService(NotificationManager::class.java)
+                nm?.notify(NOTIFICATION_ID, buildForegroundNotification(todayCount, mood))
             }
         }
     }
 
+    private fun updatePillAppearance(count: Int, mood: MascotMood) {
+        val density = resources.displayMetrics.density
+        val accentArgb = MascotNotificationHelper.accentArgb(mood)
+        countTextView?.text = count.toString()
+        mascotImageView?.setImageResource(mood.drawableRes)
+        pillContainer?.background = GradientDrawable().apply {
+            setColor(Color.argb(236, 13, 16, 22))
+            cornerRadius = 999f
+            setStroke((1.5f * density).toInt().coerceAtLeast(2), accentArgb)
+        }
+    }
+
     @SuppressLint("ClickableViewAccessibility")
-    private fun attachBubbleView(initialCount: Int) {
+    private fun attachBubbleView(initialCount: Int, initialMood: MascotMood) {
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         windowManager = wm
 
         val density = resources.displayMetrics.density
-        val padH = (14 * density).toInt()
-        val padV = (8 * density).toInt()
+        val dp = { value: Int -> (value * density).toInt() }
 
-        val container = LinearLayout(this).apply {
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                setColor(Color.argb(230, 20, 20, 24))
-                cornerRadius = 24 * density
-                setStroke((1.5f * density).toInt(), Color.argb(160, 255, 255, 255))
-            }
-            setPadding(padH, padV, padH, padV)
+            gravity = Gravity.END
         }
+
+        // Compact obsidian pill: [Reactive Mascot Icon] [27]
+        val pill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(6), dp(14), dp(6))
+            elevation = 10f * density
+        }
+        pillContainer = pill
+
+        val mascotIv = ImageView(this).apply {
+            setImageResource(initialMood.drawableRes)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply {
+                marginEnd = dp(8)
+            }
+        }
+        mascotImageView = mascotIv
+        pill.addView(mascotIv)
 
         val countTv = TextView(this).apply {
             text = initialCount.toString()
-            setTextColor(Color.WHITE)
+            setTextColor(Color.parseColor("#F5F7FA"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            gravity = Gravity.CENTER
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            gravity = Gravity.CENTER_VERTICAL
         }
         countTextView = countTv
-        container.addView(countTv)
+        pill.addView(countTv)
+        root.addView(pill)
 
-        val detailTv = TextView(this).apply {
-            text = "Today: $initialCount reels"
-            setTextColor(Color.LTGRAY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding(0, (6 * density).toInt(), 0, (4 * density).toInt())
-        }
-        detailTextView = detailTv
-
+        // Expanded obsidian glass popover: sharp roast + high-contrast white Exit App pill + quiet Hide 15m
         val roastTv = TextView(this).apply {
             text = roastMemeSelector.peekNext(initialCount).formattedCaption
-            setTextColor(Color.rgb(255, 214, 102))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            maxWidth = (220 * density).toInt()
-            setPadding(0, 0, 0, (6 * density).toInt())
+            setTextColor(Color.parseColor("#F5F7FA"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            maxWidth = dp(200)
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(10))
         }
         roastTextView = roastTv
 
-        val actionsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            val leaveBtn = Button(this@ReelsCounterFloatingService).apply {
-                text = "Leave"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                setOnClickListener {
-                    accessibilityActionBus.emit(AccessibilityAction.PERFORM_BACK)
-                    stopSelf()
-                }
+        val exitBtn = TextView(this).apply {
+            text = "Exit App"
+            setTextColor(Color.parseColor("#060709"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#F5F7FA"))
+                cornerRadius = 999f
             }
-            val hideBtn = Button(this@ReelsCounterFloatingService).apply {
-                text = "Hide ${BlockingDefaults.BUBBLE_HIDE_COOLDOWN_MINUTES}m"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                setOnClickListener {
-                    floatingBubbleController.dismissForCooldown(this@ReelsCounterFloatingService)
-                }
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            setOnClickListener {
+                accessibilityActionBus.emit(AccessibilityAction.PERFORM_BACK)
+                stopSelf()
             }
-            addView(leaveBtn)
-            addView(hideBtn)
+        }
+
+        val hideLink = TextView(this).apply {
+            text = "Hide ${BlockingDefaults.BUBBLE_HIDE_COOLDOWN_MINUTES}m"
+            setTextColor(Color.parseColor("#8F98A8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.MONOSPACE
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(10), dp(8), dp(2))
+            setOnClickListener {
+                floatingBubbleController.dismissForCooldown(this@ReelsCounterFloatingService)
+            }
         }
 
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
             visibility = View.GONE
-            addView(detailTv)
+            background = GradientDrawable().apply {
+                setColor(Color.argb(242, 13, 16, 22))
+                cornerRadius = 20f * density
+                setStroke(dp(1).coerceAtLeast(1), Color.argb(42, 255, 255, 255))
+            }
+            setPadding(dp(16), dp(14), dp(16), dp(12))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(8)
+            }
             addView(roastTv)
-            addView(actionsRow)
+            addView(exitBtn)
+            addView(hideLink)
         }
         expandedPanel = panel
-        container.addView(panel)
+        root.addView(panel)
 
+        updatePillAppearance(initialCount, initialMood)
+
+        val screenWidth = resources.displayMetrics.widthPixels
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -241,8 +305,8 @@ class ReelsCounterFloatingService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = (16 * density).toInt()
-            y = (160 * density).toInt()
+            x = (screenWidth - dp(96)).coerceAtLeast(dp(12))
+            y = dp(180)
         }
         layoutParams = params
 
@@ -251,9 +315,9 @@ class ReelsCounterFloatingService : Service() {
         var touchX = 0f
         var touchY = 0f
         var moved = false
-        val touchSlop = (10 * density).toInt()
+        val touchSlop = dp(10)
 
-        container.setOnTouchListener { _, event ->
+        pill.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     initialX = params.x
@@ -271,14 +335,14 @@ class ReelsCounterFloatingService : Service() {
                     }
                     params.x = initialX + dx
                     params.y = initialY + dy
-                    runCatching { wm.updateViewLayout(container, params) }
+                    runCatching { wm.updateViewLayout(root, params) }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
                     if (!moved) {
                         toggleExpanded()
                     } else {
-                        snapToHorizontalEdge(wm, container, params)
+                        snapToHorizontalEdge(wm, root, params)
                     }
                     true
                 }
@@ -287,8 +351,8 @@ class ReelsCounterFloatingService : Service() {
         }
 
         runCatching {
-            wm.addView(container, params)
-            rootView = container
+            wm.addView(root, params)
+            rootView = root
         }.onFailure { err ->
             Log.e(TAG, "Failed to attach floating bubble", err)
             stopSelf()
@@ -309,7 +373,7 @@ class ReelsCounterFloatingService : Service() {
         params: WindowManager.LayoutParams
     ) {
         val screenWidth = resources.displayMetrics.widthPixels
-        val margin = (12 * resources.displayMetrics.density).toInt()
+        val margin = (10 * resources.displayMetrics.density).toInt()
         val center = params.x + view.width / 2
         params.x = if (center < screenWidth / 2) {
             margin
@@ -326,14 +390,15 @@ class ReelsCounterFloatingService : Service() {
             runCatching { wm.removeView(view) }
         }
         rootView = null
+        pillContainer = null
+        mascotImageView = null
         countTextView = null
         expandedPanel = null
-        detailTextView = null
         roastTextView = null
         layoutParams = null
     }
 
-    private fun buildForegroundNotification(): Notification {
+    private fun buildForegroundNotification(count: Int, mood: MascotMood): Notification {
         val openAppIntent = Intent(this, MainActivity::class.java)
         val pendingIntent = PendingIntent.getActivity(
             this,
@@ -341,12 +406,25 @@ class ReelsCounterFloatingService : Service() {
             openAppIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val title = when (mood) {
+            MascotMood.FRESH -> "Shield active · $count reels today"
+            MascotMood.JUDGING -> "$count reels. Easy on the thumb."
+            MascotMood.MELTING -> "$count reels. Close the app."
+        }
         return NotificationCompat.Builder(this, DoomScrollApplication.CHANNEL_FOREGROUND)
-            .setContentTitle(getString(R.string.app_name))
-            .setContentText("Reel counter bubble active")
-            .setSmallIcon(android.R.drawable.ic_menu_compass)
+            .setContentTitle(title)
+            .setContentText("Tap to open DoomScroll or lock feeds")
+            .setSmallIcon(R.drawable.ic_stat_mascot)
+            .setLargeIcon(MascotNotificationHelper.largeIconForMood(this, mood))
+            .setColor(MascotNotificationHelper.accentArgb(mood))
             .setOngoing(true)
+            .setSilent(true)
             .setContentIntent(pendingIntent)
+            .addAction(
+                R.drawable.ic_stat_mascot,
+                "Lock Now (15m)",
+                MascotNotificationHelper.lockNowPendingIntent(this, 15L)
+            )
             .build()
     }
 

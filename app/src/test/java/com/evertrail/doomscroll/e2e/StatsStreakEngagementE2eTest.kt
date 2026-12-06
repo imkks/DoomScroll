@@ -186,7 +186,7 @@ class StatsStreakEngagementE2eTest {
         )
         val firstNudge = paceNudgeEvaluator.evaluate(fast, t0)
         assertThat(firstNudge.shouldNotify).isTrue()
-        assertThat(firstNudge.message).contains("12 reels")
+        assertThat(firstNudge.title).contains("12 reels")
 
         // Another binge 10 minutes later -> suppressed by 30m cooldown
         assertThat(paceNudgeEvaluator.evaluate(fast, t0 + 10 * 60_000L).shouldNotify).isFalse()

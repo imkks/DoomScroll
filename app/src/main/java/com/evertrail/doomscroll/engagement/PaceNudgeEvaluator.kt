@@ -11,8 +11,11 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.evertrail.doomscroll.DoomScrollApplication
 import com.evertrail.doomscroll.MainActivity
+import com.evertrail.doomscroll.R
 import com.evertrail.doomscroll.core.config.NotificationIds
+import com.evertrail.doomscroll.core.notification.MascotNotificationHelper
 import com.evertrail.doomscroll.counter.SessionSummary
+import com.evertrail.doomscroll.ui.components.MascotMood
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -25,7 +28,7 @@ data class PaceNudgeDecision(
 
 /**
  * Evaluates session reel velocity/length on session end (mirroring jj.f in decompiled code)
- * and posts a local pacing nudge notification with a 30-minute anti-spam cooldown.
+ * and posts a sharp, mascot-backed push notification with a one-tap "Lock Now" action.
  */
 @Singleton
 class PaceNudgeEvaluator @Inject constructor(
@@ -50,23 +53,28 @@ class PaceNudgeEvaluator @Inject constructor(
         lastNudgeSentMs = nowMs
         val mins = (summary.sessionDurationMs / 60_000L).coerceAtLeast(1L)
         val title = if (isLongBinge) {
-            "Long scroll session (${summary.totalReels} reels)"
+            "${summary.totalReels} reels in ${mins}m. Put it down."
         } else {
-            "Fast scrolling detected"
+            "${summary.totalReels} reels in ${mins}m. Close the app."
         }
-        val message = "You just watched ${summary.totalReels} reels in ~${mins}m. Take a quick breather!"
+        val message = "You won't remember any of those tomorrow. Tap Lock Now to stop the spiral."
         return PaceNudgeDecision(shouldNotify = true, title = title, message = message)
     }
 
     fun evaluateAndNotify(summary: SessionSummary, nowMs: Long = System.currentTimeMillis()): PaceNudgeDecision {
         val decision = evaluate(summary, nowMs)
         if (decision.shouldNotify) {
-            postNotification(decision.title, decision.message)
+            val mood = if (summary.totalReels >= LONG_SESSION_REEL_THRESHOLD) {
+                MascotMood.MELTING
+            } else {
+                MascotMood.JUDGING
+            }
+            postNotification(decision.title, decision.message, mood)
         }
         return decision
     }
 
-    private fun postNotification(title: String, message: String) {
+    private fun postNotification(title: String, message: String, mood: MascotMood) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -85,11 +93,20 @@ class PaceNudgeEvaluator @Inject constructor(
         )
 
         val notification = NotificationCompat.Builder(context, DoomScrollApplication.CHANNEL_NUDGES)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_stat_mascot)
+            .setLargeIcon(MascotNotificationHelper.largeIconForMood(context, mood))
+            .setColor(MascotNotificationHelper.accentArgb(mood))
             .setContentTitle(title)
             .setContentText(message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
+            .addAction(
+                R.drawable.ic_stat_mascot,
+                "Lock Now (15m)",
+                MascotNotificationHelper.lockNowPendingIntent(context, 15L)
+            )
             .build()
         manager.notify(PACE_NUDGE_NOTIFICATION_ID, notification)
     }

@@ -17,7 +17,10 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.evertrail.doomscroll.DoomScrollApplication
 import com.evertrail.doomscroll.MainActivity
+import com.evertrail.doomscroll.R
 import com.evertrail.doomscroll.core.config.NotificationIds
+import com.evertrail.doomscroll.core.notification.MascotNotificationHelper
+import com.evertrail.doomscroll.ui.components.MascotMood
 import com.evertrail.doomscroll.core.data.repository.BlockingRepository
 import com.evertrail.doomscroll.core.permission.PermissionChecker
 import com.evertrail.doomscroll.core.permission.PermissionSnapshot
@@ -98,9 +101,9 @@ class PermissionHealthWorker @AssistedInject constructor(
 
         val message = when (status) {
             PermissionHealthStatus.NO_TRACKING_PERMISSION ->
-                "Reel tracking stopped. Re-enable Accessibility or Usage Access."
+                "Your shield is completely off. Tap to re-arm it."
             PermissionHealthStatus.FALLBACK_ONLY ->
-                "Accessibility stopped by Android — running in Fallback mode. Tap to restore."
+                "Android paused your shield. Tap to restore full blocking."
             PermissionHealthStatus.HEALTHY -> return
         }
 
@@ -108,8 +111,10 @@ class PermissionHealthWorker @AssistedInject constructor(
             applicationContext,
             DoomScrollApplication.CHANNEL_PERMISSION_HEALTH
         )
-            .setSmallIcon(android.R.drawable.stat_sys_warning)
-            .setContentTitle("DoomScroll Permission Alert")
+            .setSmallIcon(R.drawable.ic_stat_mascot)
+            .setLargeIcon(MascotNotificationHelper.largeIconForMood(applicationContext, MascotMood.MELTING))
+            .setColor(MascotNotificationHelper.accentArgb(MascotMood.MELTING))
+            .setContentTitle("Your shield is down.")
             .setContentText(message)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)

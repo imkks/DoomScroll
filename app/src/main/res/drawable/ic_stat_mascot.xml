@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Brain-ghost silhouette for Android notification status bar (pure white + alpha) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,2C7.6,2 4,5.5 4,10v8.5c0,0.9 0.9,1.5 1.7,1.1l1.8,-0.9c0.6,-0.3 1.4,-0.3 2,0l1.5,0.8c0.6,0.3 1.4,0.3 2,0l1.5,-0.8c0.6,-0.3 1.4,-0.3 2,0l1.8,0.9c0.8,0.4 1.7,-0.2 1.7,-1.1V10C20,5.5 16.4,2 12,2zM8.5,12.2a1.6,1.6 0,1 1,3.2 0a1.6,1.6 0,1 1,-3.2 0zM12.3,12.2a1.6,1.6 0,1 1,3.2 0a1.6,1.6 0,1 1,-3.2 0zM12,16.2c-1.1,0 -2,-0.5 -2.4,-1.2h4.8c-0.4,0.7 -1.3,1.2 -2.4,1.2z" />
+</vector>

@@ -41,7 +41,9 @@
     <application
         android:name=".DoomScrollApplication"
         android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.DoomScroll"
         android:usesCleartextTraffic="false">
@@ -141,6 +143,14 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="com.evertrail.doomscroll.lock.ACTION_LOCK_BOUNDARY" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".core.receiver.LockNowNotificationReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.evertrail.doomscroll.action.LOCK_NOW" />
             </intent-filter>
         </receiver>
 

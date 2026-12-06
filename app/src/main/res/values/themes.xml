@@ -1,11 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.DoomScroll" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.DoomScroll" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#060709</item>
+        <item name="android:statusBarColor">#060709</item>
+        <item name="android:navigationBarColor">#060709</item>
+    </style>
 
     <style name="Theme.DoomScroll.TranslucentOverlay" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowContentOverlay">@null</item>
         <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">#050608</item>
     </style>
 </resources>
