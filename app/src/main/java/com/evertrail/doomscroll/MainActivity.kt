@@ -70,6 +70,8 @@ private fun FunctionalShellScreen(
     val liveScrollState by viewModel.liveScrollState.collectAsStateWithLifecycle()
     val bubbleRunning by viewModel.bubbleRunning.collectAsStateWithLifecycle()
     val bubbleEnabled by viewModel.bubbleEnabled.collectAsStateWithLifecycle()
+    val fallbackRunning by viewModel.fallbackRunning.collectAsStateWithLifecycle()
+    val fallbackEnabled by viewModel.fallbackEnabled.collectAsStateWithLifecycle()
     val lockSchedules by viewModel.lockSchedules.collectAsStateWithLifecycle()
 
     DisposableEffect(lifecycleOwner) {
@@ -98,7 +100,7 @@ private fun FunctionalShellScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "DoomScroll — Functional Shell (Phase 5)",
+                text = "DoomScroll — Functional Shell (Phase 6)",
                 style = MaterialTheme.typography.titleLarge
             )
 
@@ -284,6 +286,42 @@ private fun FunctionalShellScreen(
                                 )
                             }
                         ) { Text("Test D1") }
+                    }
+                }
+            }
+
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("Fallback Counter (No-A11y)", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = if (fallbackRunning) "Status: ACTIVE" else "Status: STOPPED",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Switch(
+                            checked = fallbackEnabled,
+                            onCheckedChange = { enabled ->
+                                viewModel.toggleFallbackEnabled(enabled)
+                                viewModel.fallbackTierController.syncTierState(context)
+                            }
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { viewModel.fallbackTierController.syncTierState(context) }) {
+                            Text("Sync Tier")
+                        }
+                        OutlinedButton(onClick = { viewModel.fallbackTierController.stopFallback(context) }) {
+                            Text("Stop Fallback")
+                        }
                     }
                 }
             }

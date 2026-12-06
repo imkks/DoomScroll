@@ -18,6 +18,8 @@ import com.evertrail.doomscroll.core.permission.PermissionSnapshot
 import com.evertrail.doomscroll.counter.ReelsAccessibilityService
 import com.evertrail.doomscroll.counter.ReelsScrollManager
 import com.evertrail.doomscroll.counter.ScrollLiveState
+import com.evertrail.doomscroll.counter.fallback.FallbackReelsCounterService
+import com.evertrail.doomscroll.counter.fallback.FallbackTierController
 import com.evertrail.doomscroll.detector.TargetApps
 import com.evertrail.doomscroll.lock.D1LockAlarmScheduler
 import com.evertrail.doomscroll.lock.D1LockController
@@ -47,6 +49,7 @@ class MainViewModel @Inject constructor(
     val d1LockOverlayLauncher: D1LockOverlayLauncher,
     val blockOverlayLauncher: BlockOverlayLauncher,
     val floatingBubbleController: FloatingBubbleController,
+    val fallbackTierController: FallbackTierController,
     val permissionChecker: PermissionChecker
 ) : ViewModel() {
 
@@ -56,6 +59,10 @@ class MainViewModel @Inject constructor(
     val accessibilityConnected: StateFlow<Boolean> = ReelsAccessibilityService.isConnected
     val liveScrollState: StateFlow<ScrollLiveState> = reelsScrollManager.liveState
     val bubbleRunning: StateFlow<Boolean> = ReelsCounterFloatingService.isRunning
+    val fallbackRunning: StateFlow<Boolean> = FallbackReelsCounterService.isRunning
+
+    private val _fallbackEnabled = MutableStateFlow(appPreferences.fallbackCounterEnabled)
+    val fallbackEnabled: StateFlow<Boolean> = _fallbackEnabled.asStateFlow()
 
     private val _bubbleEnabled = MutableStateFlow(appPreferences.floatingBubbleEnabled)
     val bubbleEnabled: StateFlow<Boolean> = _bubbleEnabled.asStateFlow()
@@ -147,6 +154,11 @@ class MainViewModel @Inject constructor(
     fun toggleBubbleEnabled(enabled: Boolean) {
         appPreferences.floatingBubbleEnabled = enabled
         _bubbleEnabled.value = enabled
+    }
+
+    fun toggleFallbackEnabled(enabled: Boolean) {
+        appPreferences.fallbackCounterEnabled = enabled
+        _fallbackEnabled.value = enabled
     }
 
     fun addBedtimeSchedule() {

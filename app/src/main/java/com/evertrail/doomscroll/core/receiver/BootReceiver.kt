@@ -3,6 +3,7 @@ package com.evertrail.doomscroll.core.receiver
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.evertrail.doomscroll.counter.fallback.FallbackTierController
 import com.evertrail.doomscroll.lock.D1LockAlarmScheduler
 import com.evertrail.doomscroll.widget.WidgetUpdater
 import dagger.hilt.android.AndroidEntryPoint
@@ -12,14 +13,16 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * Restores scheduled D1 lock alarms and refreshes widgets after device reboot.
- * (Fallback counter auto-start plugs in here in Phase 6.)
+ * Restores scheduled D1 lock alarms, fallback counter tier, and widgets after device reboot.
  */
 @AndroidEntryPoint
 class BootReceiver : BroadcastReceiver() {
 
     @Inject
     lateinit var d1LockAlarmScheduler: D1LockAlarmScheduler
+
+    @Inject
+    lateinit var fallbackTierController: FallbackTierController
 
     @Inject
     lateinit var widgetUpdater: WidgetUpdater
@@ -36,6 +39,7 @@ class BootReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 d1LockAlarmScheduler.rescheduleNextBoundary()
+                fallbackTierController.syncTierState(context)
                 widgetUpdater.refreshNow()
             } finally {
                 pendingResult.finish()

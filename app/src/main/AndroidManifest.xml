@@ -89,6 +89,15 @@
                 android:value="Displays live floating reel count overlay while using short-form video apps" />
         </service>
 
+        <service
+            android:name=".counter.fallback.FallbackReelsCounterService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Estimates reels from app usage and audio playback when Accessibility is unavailable" />
+        </service>
+
         <receiver
             android:name=".widget.ReelsCounterWidgetReceiver"
             android:exported="true">

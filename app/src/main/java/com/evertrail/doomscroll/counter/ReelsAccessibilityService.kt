@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import com.evertrail.doomscroll.blocking.BlockEngine
 import com.evertrail.doomscroll.blocking.BlockOverlayLauncher
 import com.evertrail.doomscroll.bubble.FloatingBubbleController
+import com.evertrail.doomscroll.counter.fallback.FallbackTierController
 import com.evertrail.doomscroll.detector.FacebookReelsDetector
 import com.evertrail.doomscroll.detector.InstagramReelsDetector
 import com.evertrail.doomscroll.detector.SnapchatSpotlightDetector
@@ -73,6 +74,9 @@ class ReelsAccessibilityService : AccessibilityService() {
     @Inject
     lateinit var d1LockOverlayLauncher: D1LockOverlayLauncher
 
+    @Inject
+    lateinit var fallbackTierController: FallbackTierController
+
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -96,6 +100,7 @@ class ReelsAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         _isConnected.value = true
+        fallbackTierController.stopFallback(this)
 
         val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
         isScreenInteractive = powerManager?.isInteractive ?: true
@@ -156,6 +161,7 @@ class ReelsAccessibilityService : AccessibilityService() {
         _isConnected.value = false
         detectionLoopJob?.cancel()
         actionBusJob?.cancel()
+        fallbackTierController.syncTierState(this, accessibilityConnected = false)
         return super.onUnbind(intent)
     }
 
