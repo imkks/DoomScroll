@@ -7,6 +7,18 @@ plugins {
     alias(libs.plugins.room)
 }
 
+val robolectricDeps: Configuration by configurations.creating {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+}
+
+val robolectricDepsDir = layout.buildDirectory.dir("robolectric-deps")
+
+val prepareRobolectricDeps by tasks.registering(Copy::class) {
+    from(robolectricDeps)
+    into(robolectricDepsDir)
+}
+
 android {
     namespace = "com.evertrail.doomscroll"
     compileSdk = 36
@@ -79,6 +91,14 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
+            all { testTask ->
+                testTask.dependsOn(prepareRobolectricDeps)
+                testTask.systemProperty("robolectric.offline", "true")
+                testTask.systemProperty(
+                    "robolectric.dependency.dir",
+                    robolectricDepsDir.get().asFile.absolutePath
+                )
+            }
         }
     }
 }
@@ -88,6 +108,10 @@ room {
 }
 
 dependencies {
+    // Pre-resolve Robolectric SDKs (API 34 test runtime + API 35 resource loader) via Gradle
+    // so CI never hits Robolectric's flaky MavenArtifactFetcher over HttpURLConnection
+    robolectricDeps("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
+    robolectricDeps("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
