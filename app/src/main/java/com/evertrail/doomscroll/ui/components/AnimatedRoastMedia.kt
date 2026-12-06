@@ -2,6 +2,7 @@ package com.evertrail.doomscroll.ui.components
 
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
+import android.view.View
 import android.widget.ImageView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,7 +30,8 @@ import com.evertrail.doomscroll.ui.theme.ObsidianColors
 
 /**
  * Compose host for looping animated GIF / WebP roast clips decoded via ImageDecoder.
- * Automatically starts AnimatedImageDrawable playback and stops cleanly on dispose.
+ * Starts AnimatedImageDrawable strictly AFTER the ImageView is attached & laid out,
+ * with REPEAT_INFINITE, preventing frame-0 freezes on Android 12–16.
  */
 @Composable
 fun AnimatedRoastMedia(
@@ -48,9 +50,9 @@ fun AnimatedRoastMedia(
     }
 
     DisposableEffect(drawable) {
-        val anim = drawable as? AnimatedImageDrawable
-        anim?.start()
-        onDispose { anim?.stop() }
+        onDispose {
+            (drawable as? AnimatedImageDrawable)?.stop()
+        }
     }
 
     val shape = RoundedCornerShape(cornerRadius)
@@ -68,11 +70,33 @@ fun AnimatedRoastMedia(
                 factory = { ctx ->
                     ImageView(ctx).apply {
                         scaleType = ImageView.ScaleType.CENTER_CROP
+                        addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                            override fun onViewAttachedToWindow(v: View) {
+                                ((v as? ImageView)?.drawable as? AnimatedImageDrawable)?.let { anim ->
+                                    anim.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+                                    v.post { anim.start() }
+                                }
+                            }
+
+                            override fun onViewDetachedFromWindow(v: View) {
+                                ((v as? ImageView)?.drawable as? AnimatedImageDrawable)?.stop()
+                            }
+                        })
                     }
                 },
                 update = { iv ->
-                    iv.setImageDrawable(current)
-                    (current as? AnimatedImageDrawable)?.start()
+                    if (iv.drawable !== current) {
+                        (iv.drawable as? AnimatedImageDrawable)?.stop()
+                        iv.setImageDrawable(current)
+                    }
+                    if (current is AnimatedImageDrawable) {
+                        current.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+                        iv.post {
+                            if (iv.isAttachedToWindow) {
+                                current.start()
+                            }
+                        }
+                    }
                 },
                 modifier = Modifier.fillMaxSize()
             )

@@ -132,6 +132,7 @@ private fun DoomScrollApp(
                 blockingConfig = blockingConfig,
                 blockUiState = blockUiState,
                 roastPick = currentRoastPick,
+                roastMemeMediaCache = viewModel.roastMemeMediaCache,
                 todayGuess = todayGuess,
                 permissions = permissions,
                 accessibilityConnected = accessibilityConnected,

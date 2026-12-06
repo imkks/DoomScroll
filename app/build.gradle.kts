@@ -45,6 +45,10 @@ android {
         buildConfig = true
     }
 
+    androidResources {
+        noCompress += listOf("webp", "gif")
+    }
+
     testOptions {
         unitTests {
             isIncludeAndroidResources = true

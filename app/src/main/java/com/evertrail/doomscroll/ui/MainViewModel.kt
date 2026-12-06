@@ -30,6 +30,7 @@ import com.evertrail.doomscroll.meme.MemeLanguageVoter
 import com.evertrail.doomscroll.meme.RoastMemeCatalog
 import com.evertrail.doomscroll.meme.RoastMemeCatalogFetcher
 import com.evertrail.doomscroll.meme.RoastMemeCatalogStore
+import com.evertrail.doomscroll.meme.RoastMemeMediaCache
 import com.evertrail.doomscroll.meme.RoastMemePick
 import com.evertrail.doomscroll.meme.RoastMemeSelector
 import com.evertrail.doomscroll.widget.WidgetUpdater
@@ -62,6 +63,7 @@ class MainViewModel @Inject constructor(
     private val roastMemeCatalogStore: RoastMemeCatalogStore,
     private val roastMemeSelector: RoastMemeSelector,
     private val roastMemeCatalogFetcher: RoastMemeCatalogFetcher,
+    val roastMemeMediaCache: RoastMemeMediaCache,
     val floatingBubbleController: FloatingBubbleController,
     val fallbackTierController: FallbackTierController,
     val permissionChecker: PermissionChecker
@@ -146,6 +148,17 @@ class MainViewModel @Inject constructor(
         SharingStarted.WhileSubscribed(5_000),
         roastMemeSelector.peekNext(0)
     )
+
+    init {
+        prewarmActiveLanguageRoasts()
+    }
+
+    private fun prewarmActiveLanguageRoasts() {
+        viewModelScope.launch {
+            val (_, pool) = roastMemeCatalogStore.current.poolFor(memeLanguageVoter.activeLanguage())
+            roastMemeMediaCache.prewarm(pool, maxCount = 4)
+        }
+    }
 
     fun refreshPermissions() {
         _permissions.value = permissionChecker.snapshot()
@@ -290,6 +303,7 @@ class MainViewModel @Inject constructor(
 
     fun selectMemeLanguage(language: MemeLanguage) {
         memeLanguageVoter.selectLanguageManually(language)
+        prewarmActiveLanguageRoasts()
     }
 
     fun resetMemeLanguageAutoDetect() {

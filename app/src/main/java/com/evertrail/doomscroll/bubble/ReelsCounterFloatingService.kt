@@ -434,11 +434,15 @@ class ReelsCounterFloatingService : Service() {
         val pick = roastMemeSelector.consumeNext(latestTodayCount)
         roastTextView?.text = pick.formattedCaption
         expandedPanel?.visibility = View.VISIBLE
+        refreshOverlayLayout()
 
         gifLoadJob?.cancel()
         gifLoadJob = serviceScope.launch {
             val drawable = roastMemeMediaCache.loadDrawable(pick.meme, latestMood)
-            bindGifDrawable(drawable)
+            if (isExpanded) {
+                bindGifDrawable(drawable)
+                refreshOverlayLayout()
+            }
         }
 
         if (autoCollapseAfterMs != null) {
@@ -454,15 +458,33 @@ class ReelsCounterFloatingService : Service() {
         autoCollapseJob?.cancel()
         stopGifPlayback()
         expandedPanel?.visibility = View.GONE
+        refreshOverlayLayout()
+    }
+
+    private fun refreshOverlayLayout() {
+        val view = rootView ?: return
+        val wm = windowManager ?: return
+        val params = layoutParams ?: return
+        view.requestLayout()
+        runCatching { wm.updateViewLayout(view, params) }
     }
 
     private fun bindGifDrawable(drawable: Drawable?) {
         stopGifPlayback()
+        val gifView = roastGifView ?: return
         if (drawable == null) return
-        roastGifView?.setImageDrawable(drawable)
+        gifView.setImageDrawable(drawable)
         val anim = drawable as? AnimatedImageDrawable
         activeAnimatedDrawable = anim
-        anim?.start()
+        if (anim != null) {
+            anim.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+            gifView.post {
+                if (isExpanded && activeAnimatedDrawable === anim) {
+                    anim.start()
+                    gifView.invalidate()
+                }
+            }
+        }
     }
 
     private fun stopGifPlayback() {

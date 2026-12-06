@@ -2,7 +2,9 @@ package com.evertrail.doomscroll.meme
 
 import android.content.Context
 import android.graphics.ImageDecoder
+import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
+import android.util.Log
 import com.evertrail.doomscroll.ui.components.MascotMood
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -11,6 +13,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -26,9 +29,18 @@ class HttpsMediaDownloadTransport : MediaDownloadTransport {
             connectTimeout = TIMEOUT_MS
             readTimeout = TIMEOUT_MS
             instanceFollowRedirects = true
+            setRequestProperty(
+                "User-Agent",
+                "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 DoomScroll/1.0"
+            )
+            setRequestProperty("Accept", "image/webp,image/gif,image/*;q=0.9,*/*;q=0.8")
         }
         return try {
-            if (connection.responseCode !in 200..299) return null
+            val code = connection.responseCode
+            if (code !in 200..299) {
+                Log.w(TAG, "Media download HTTP $code for $url")
+                return null
+            }
             connection.inputStream.use { input ->
                 val buffer = ByteArray(8192)
                 val out = ByteArrayOutputStream()
@@ -37,25 +49,33 @@ class HttpsMediaDownloadTransport : MediaDownloadTransport {
                     val read = input.read(buffer)
                     if (read == -1) break
                     total += read
-                    if (total > maxBytes) return null
+                    if (total > maxBytes) {
+                        Log.w(TAG, "Media clip exceeded $maxBytes bytes: $url")
+                        return null
+                    }
                     out.write(buffer, 0, read)
                 }
                 out.toByteArray()
             }
+        } catch (t: Throwable) {
+            Log.w(TAG, "Media download failed for $url: ${t.message}")
+            null
         } finally {
             connection.disconnect()
         }
     }
 
     companion object {
-        private const val TIMEOUT_MS = 10_000
+        private const val TAG = "RoastMediaHttp"
+        private const val TIMEOUT_MS = 12_000
     }
 }
 
 /**
  * Disk-cached animated GIF / WebP loader using Android's native ImageDecoder (API 29+).
- * Supports both remote HTTPS URLs (with 15 MB LRU cache in cacheDir/roast_media) and
- * bundled offline asset:// clips so roast animations play smoothly with zero latency.
+ * Forces ALLOCATOR_SOFTWARE so animated WebP/GIF drawables render reliably inside BOTH
+ * Compose Activities and WindowManager floating overlays (TYPE_ACCESSIBILITY_OVERLAY /
+ * TYPE_APPLICATION_OVERLAY) without blank hardware-bitmap frames.
  */
 @Singleton
 class RoastMemeMediaCache(
@@ -79,7 +99,9 @@ class RoastMemeMediaCache(
             return@withContext target
         }
 
-        val bytes = runCatching { transport.download(url, MAX_CLIP_BYTES) }.getOrNull()
+        val bytes = runCatching { transport.download(url, MAX_CLIP_BYTES) }
+            .onFailure { Log.w(TAG, "Download error for ${meme.id}: ${it.message}") }
+            .getOrNull()
             ?: return@withContext null
         if (bytes.isEmpty()) return@withContext null
 
@@ -106,14 +128,14 @@ class RoastMemeMediaCache(
     ): Drawable? = withContext(Dispatchers.IO) {
         val url = meme?.url?.trim().orEmpty()
 
-        // 1. Remote HTTPS GIF / WebP via local LRU cache
+        // 1. Remote HTTPS GIF / WebP via local LRU cache (e.g. roast_gifs.json Tenor WebPs)
         if (meme != null && url.startsWith("https://", ignoreCase = true)) {
             val file = resolveCachedFile(meme)
             if (file != null) {
-                val decoded = runCatching {
-                    ImageDecoder.decodeDrawable(ImageDecoder.createSource(file))
-                }.getOrNull()
+                val decoded = decodeFileDrawable(file)
                 if (decoded != null) return@withContext decoded
+                // Delete corrupt cached file so next attempt re-downloads cleanly
+                runCatching { file.delete() }
             }
         }
 
@@ -128,7 +150,7 @@ class RoastMemeMediaCache(
         decodeAssetDrawable(fallbackAssetFor(fallbackMood))
     }
 
-    suspend fun prewarm(memes: List<RoastMeme>, maxCount: Int = 3) = withContext(Dispatchers.IO) {
+    suspend fun prewarm(memes: List<RoastMeme>, maxCount: Int = 4) = withContext(Dispatchers.IO) {
         memes.asSequence()
             .filter { it.url?.startsWith("https://", ignoreCase = true) == true }
             .take(maxCount)
@@ -139,14 +161,40 @@ class RoastMemeMediaCache(
         cacheDir.listFiles()?.forEach { runCatching { it.delete() } }
     }
 
-    private fun decodeAssetDrawable(assetPath: String): Drawable? = runCatching {
-        ImageDecoder.decodeDrawable(ImageDecoder.createSource(context.assets, assetPath))
+    private fun decodeFileDrawable(file: File): Drawable? = runCatching {
+        val source = ImageDecoder.createSource(file)
+        ImageDecoder.decodeDrawable(source) { decoder, _, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        }.also { configureIfAnimated(it) }
+    }.onFailure { err ->
+        Log.w(TAG, "Failed to decode cached roast media ${file.name}: ${err.message}")
     }.getOrNull()
+
+    private fun decodeAssetDrawable(assetPath: String): Drawable? = runCatching {
+        val source = ImageDecoder.createSource(context.assets, assetPath)
+        ImageDecoder.decodeDrawable(source) { decoder, _, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        }.also { configureIfAnimated(it) }
+    }.onFailure { err ->
+        Log.w(TAG, "Failed to decode asset roast media $assetPath: ${err.message}")
+    }.getOrNull()
+
+    private fun configureIfAnimated(drawable: Drawable) {
+        if (drawable is AnimatedImageDrawable) {
+            drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+        }
+    }
 
     private fun cacheFileFor(id: String, url: String): File {
         val safeId = id.replace(SAFE_ID_REGEX, "_").take(48)
         val hash = url.hashCode().toUInt().toString(16)
-        return File(cacheDir, "${safeId}_${hash}.media")
+        val lower = url.substringBefore('?').lowercase(Locale.ROOT)
+        val ext = when {
+            lower.endsWith(".webp") -> "webp"
+            lower.endsWith(".gif") -> "gif"
+            else -> "webp"
+        }
+        return File(cacheDir, "${safeId}_${hash}.$ext")
     }
 
     private fun trimCacheLru() {
@@ -169,10 +217,11 @@ class RoastMemeMediaCache(
     }
 
     companion object {
+        private const val TAG = "RoastMemeMediaCache"
         private const val CACHE_DIR_NAME = "roast_media"
         private const val ASSET_PREFIX = "asset://"
         private val SAFE_ID_REGEX = Regex("[^a-zA-Z0-9_-]")
         const val MAX_CLIP_BYTES = 4 * 1024 * 1024
-        const val MAX_CACHE_BYTES = 15L * 1024L * 1024L
+        const val MAX_CACHE_BYTES = 25L * 1024L * 1024L
     }
 }

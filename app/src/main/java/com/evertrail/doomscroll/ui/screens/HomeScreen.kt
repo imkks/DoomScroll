@@ -18,11 +18,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,7 +45,9 @@ import com.evertrail.doomscroll.core.data.db.entity.SealedGuessEntity
 import com.evertrail.doomscroll.core.data.db.entity.UserBlockingConfigEntity
 import com.evertrail.doomscroll.core.permission.PermissionSnapshot
 import com.evertrail.doomscroll.engagement.WeeklyStats
+import com.evertrail.doomscroll.meme.RoastMemeMediaCache
 import com.evertrail.doomscroll.meme.RoastMemePick
+import com.evertrail.doomscroll.ui.components.AnimatedRoastMedia
 import com.evertrail.doomscroll.ui.components.DoomMascotHero
 import com.evertrail.doomscroll.ui.components.MascotMood
 import com.evertrail.doomscroll.ui.components.ObsidianCard
@@ -55,6 +63,7 @@ fun HomeScreen(
     blockingConfig: UserBlockingConfigEntity,
     blockUiState: BlockUiState,
     roastPick: RoastMemePick,
+    roastMemeMediaCache: RoastMemeMediaCache,
     todayGuess: SealedGuessEntity?,
     permissions: PermissionSnapshot,
     accessibilityConnected: Boolean,
@@ -65,6 +74,7 @@ fun HomeScreen(
     onEnableShield: () -> Unit,
     onOpenSealedGuess: (Boolean) -> Unit
 ) {
+    var showRoastGifDialog by remember { mutableStateOf(false) }
     val isHardBlocked = blockUiState.status == BlockStatus.BLOCK_ACTIVE
     val isTrackingReady = accessibilityConnected || permissions.usageStatsGranted
     val needsSetup = !isTrackingReady || !permissions.overlayGranted
@@ -151,7 +161,7 @@ fun HomeScreen(
                 modifier = Modifier
                     .padding(horizontal = 8.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable(onClick = onCycleRoast)
+                    .clickable { showRoastGifDialog = true }
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             )
         }
@@ -355,6 +365,57 @@ fun HomeScreen(
                 onClick = { onOpenSealedGuess(hasGuess) }
             )
         }
+    }
+
+    if (showRoastGifDialog) {
+        AlertDialog(
+            onDismissRequest = { showRoastGifDialog = false },
+            containerColor = ObsidianColors.Surface1,
+            titleContentColor = ObsidianColors.TextPrimary,
+            textContentColor = ObsidianColors.TextSecondary,
+            title = {
+                Text(
+                    text = "ROAST · ${roastPick.language.nativeLabel}",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                    color = ObsidianColors.Violet
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    AnimatedRoastMedia(
+                        meme = roastPick.meme,
+                        fallbackMood = mood,
+                        mediaCache = roastMemeMediaCache,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(210.dp),
+                        accentColor = ObsidianColors.Violet,
+                        onClick = onCycleRoast
+                    )
+                    Text(
+                        text = roastPick.formattedCaption,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = ObsidianColors.TextPrimary,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = onCycleRoast) {
+                    Text("Next GIF", color = ObsidianColors.Mint, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRoastGifDialog = false }) {
+                    Text("Close", color = ObsidianColors.TextSecondary)
+                }
+            }
+        )
     }
 }
 

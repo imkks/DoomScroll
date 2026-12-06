@@ -74,7 +74,7 @@ class RoastMemeCatalogStore @Inject constructor(
     }.getOrNull() ?: RoastMemeCatalog.FALLBACK
 
     companion object {
-        private const val BUNDLED_ASSET_NAME = "roast_memes.json"
-        private const val CACHE_FILE_NAME = "roast_memes_server.json"
+        private const val BUNDLED_ASSET_NAME = "roast_gifs.json"
+        private const val CACHE_FILE_NAME = "roast_gifs_server.json"
     }
 }
