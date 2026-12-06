@@ -12,12 +12,14 @@ import android.util.Log
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import androidx.core.content.ContextCompat
+import com.evertrail.doomscroll.bubble.FloatingBubbleController
 import com.evertrail.doomscroll.detector.FacebookReelsDetector
 import com.evertrail.doomscroll.detector.InstagramReelsDetector
 import com.evertrail.doomscroll.detector.SnapchatSpotlightDetector
 import com.evertrail.doomscroll.detector.TargetApps
 import com.evertrail.doomscroll.detector.TikTokDetector
 import com.evertrail.doomscroll.detector.YouTubeShortsDetector
+import com.evertrail.doomscroll.widget.WidgetUpdater
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -44,6 +46,12 @@ class ReelsAccessibilityService : AccessibilityService() {
 
     @Inject
     lateinit var accessibilityActionBus: AccessibilityActionBus
+
+    @Inject
+    lateinit var floatingBubbleController: FloatingBubbleController
+
+    @Inject
+    lateinit var widgetUpdater: WidgetUpdater
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val targetEventChannel = Channel<String>(capacity = Channel.CONFLATED)
@@ -72,6 +80,10 @@ class ReelsAccessibilityService : AccessibilityService() {
 
         registerScreenReceiver()
         startActionCollector()
+        reelsScrollManager.onReelCounted = { _, _ ->
+            widgetUpdater.refreshAsync()
+        }
+        widgetUpdater.refreshAsync()
         startDetectionLoop()
 
         Log.i(TAG, "ReelsAccessibilityService connected")
@@ -92,6 +104,7 @@ class ReelsAccessibilityService : AccessibilityService() {
             // User switched away from a tracked short-form video app
             lastTargetPackage = null
             instagramDetector.reset()
+            floatingBubbleController.hide(this)
             serviceScope.launch {
                 reelsScrollManager.endSession()
             }
@@ -112,6 +125,8 @@ class ReelsAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         _isConnected.value = false
+        reelsScrollManager.onReelCounted = null
+        floatingBubbleController.hide(this)
         unregisterScreenReceiver()
         serviceScope.launch {
             reelsScrollManager.endSession()
@@ -159,10 +174,15 @@ class ReelsAccessibilityService : AccessibilityService() {
 
         val videoId = detection.videoIdentifier
         if (detection.isDetected && !videoId.isNullOrBlank()) {
+            floatingBubbleController.showIfEligible(
+                context = this,
+                initialCount = reelsScrollManager.liveState.value.todayReelCount
+            )
             reelsScrollManager.onReelSeen(videoId = videoId, appId = pkg)
         } else if (!detection.isDetected && reelsScrollManager.hasActiveSession()) {
             // Still in app (e.g., YouTube Home or IG Feed), no longer on Reels/Shorts tab
             instagramDetector.reset()
+            floatingBubbleController.hide(this)
             reelsScrollManager.endSession()
         }
     }
@@ -210,6 +230,7 @@ class ReelsAccessibilityService : AccessibilityService() {
                         isScreenInteractive = false
                         lastTargetPackage = null
                         instagramDetector.reset()
+                        floatingBubbleController.hide(this@ReelsAccessibilityService)
                         serviceScope.launch { reelsScrollManager.endSession() }
                     }
                     Intent.ACTION_SCREEN_ON -> {

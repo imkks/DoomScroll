@@ -65,6 +65,8 @@ private fun FunctionalShellScreen(
     val blockingConfig by viewModel.blockingConfig.collectAsStateWithLifecycle()
     val accessibilityConnected by viewModel.accessibilityConnected.collectAsStateWithLifecycle()
     val liveScrollState by viewModel.liveScrollState.collectAsStateWithLifecycle()
+    val bubbleRunning by viewModel.bubbleRunning.collectAsStateWithLifecycle()
+    val bubbleEnabled by viewModel.bubbleEnabled.collectAsStateWithLifecycle()
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -92,7 +94,7 @@ private fun FunctionalShellScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "DoomScroll — Functional Shell (Phase 2)",
+                text = "DoomScroll — Functional Shell (Phase 3)",
                 style = MaterialTheme.typography.titleLarge
             )
 
@@ -163,6 +165,46 @@ private fun FunctionalShellScreen(
                         checked = blockingConfig.isBlockEnabled,
                         onCheckedChange = viewModel::toggleBlocking
                     )
+                }
+            }
+
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("Floating Bubble", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = if (bubbleRunning) "Status: ACTIVE" else "Status: STOPPED",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Switch(
+                            checked = bubbleEnabled,
+                            onCheckedChange = viewModel::toggleBubbleEnabled
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                viewModel.floatingBubbleController.clearHideCooldown()
+                                viewModel.floatingBubbleController.showIfEligible(context, todayCount)
+                            }
+                        ) {
+                            Text("Show Bubble")
+                        }
+                        OutlinedButton(
+                            onClick = { viewModel.floatingBubbleController.hide(context) }
+                        ) {
+                            Text("Hide")
+                        }
+                    }
                 }
             }
 

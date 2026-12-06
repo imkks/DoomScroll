@@ -66,6 +66,36 @@
                 android:resource="@xml/accessibility_service_config" />
         </service>
 
+        <service
+            android:name=".bubble.ReelsCounterFloatingService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Displays live floating reel count overlay while using short-form video apps" />
+        </service>
+
+        <receiver
+            android:name=".widget.ReelsCounterWidgetReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/reels_counter_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".core.receiver.DateChangedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
         <!-- Disable default WorkManager initializer so HiltWorkerFactory is used -->
         <provider
             android:name="androidx.startup.InitializationProvider"

@@ -1,0 +1,70 @@
+package com.evertrail.doomscroll.bubble
+
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
+import android.util.Log
+import androidx.core.content.ContextCompat
+import com.evertrail.doomscroll.core.data.prefs.AppPreferences
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Coordinates showing/hiding the floating reel counter bubble when inside supported apps.
+ */
+@Singleton
+class FloatingBubbleController @Inject constructor(
+    private val appPreferences: AppPreferences
+) {
+    fun canShowNow(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (!appPreferences.floatingBubbleEnabled) return false
+        if (nowMs < appPreferences.counterHiddenUntilMs) return false
+        return Settings.canDrawOverlays(context)
+    }
+
+    fun showIfEligible(
+        context: Context,
+        initialCount: Int? = null,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (!canShowNow(context, nowMs)) return false
+        if (ReelsCounterFloatingService.isRunning.value) return true
+
+        val intent = Intent(context, ReelsCounterFloatingService::class.java).apply {
+            if (initialCount != null) {
+                putExtra(ReelsCounterFloatingService.EXTRA_INITIAL_COUNT, initialCount)
+            }
+        }
+        return runCatching {
+            ContextCompat.startForegroundService(context, intent)
+            true
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to start floating bubble service: ${err.message}")
+        }.getOrDefault(false)
+    }
+
+    fun hide(context: Context) {
+        if (!ReelsCounterFloatingService.isRunning.value) return
+        runCatching {
+            context.stopService(Intent(context, ReelsCounterFloatingService::class.java))
+        }
+    }
+
+    fun dismissForCooldown(
+        context: Context,
+        cooldownMs: Long = DEFAULT_HIDE_COOLDOWN_MS,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        appPreferences.counterHiddenUntilMs = nowMs + cooldownMs
+        hide(context)
+    }
+
+    fun clearHideCooldown() {
+        appPreferences.counterHiddenUntilMs = 0L
+    }
+
+    companion object {
+        private const val TAG = "FloatingBubbleCtrl"
+        const val DEFAULT_HIDE_COOLDOWN_MS = 30 * 60_000L
+    }
+}
