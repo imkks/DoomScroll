@@ -9,8 +9,11 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.PixelFormat
 import android.graphics.Typeface
+import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
@@ -20,7 +23,9 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.view.WindowManager
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
@@ -35,13 +40,17 @@ import com.evertrail.doomscroll.core.data.repository.ReelsRepository
 import com.evertrail.doomscroll.core.notification.MascotNotificationHelper
 import com.evertrail.doomscroll.counter.AccessibilityAction
 import com.evertrail.doomscroll.counter.AccessibilityActionBus
+import com.evertrail.doomscroll.meme.RoastMemeMediaCache
 import com.evertrail.doomscroll.meme.RoastMemeSelector
+import com.evertrail.doomscroll.meme.RoastMilestoneEvaluator
 import com.evertrail.doomscroll.ui.components.MascotMood
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -52,8 +61,9 @@ import kotlin.math.abs
 
 /**
  * Draggable on-screen Obsidian Mascot Counter Pill displayed while watching short-form reels.
- * Compact pill shows the live mood-reactive mascot face + bold tabular count; tapping opens
- * a sharp roast popover with a high-contrast Exit App CTA and quiet Hide 15m link.
+ * - Compact state: live mood-reactive mascot avatar with circular quota progress ring + count.
+ * - Milestone Auto-Pop (every 10 reels) & Tap state: pops open an Animated Roast GIF/WebP Card
+ *   with looping animation, language-matched roast caption, high-contrast Exit App CTA, and Hide 15m.
  */
 @AndroidEntryPoint
 class ReelsCounterFloatingService : Service() {
@@ -76,7 +86,11 @@ class ReelsCounterFloatingService : Service() {
     @Inject
     lateinit var roastMemeSelector: RoastMemeSelector
 
+    @Inject
+    lateinit var roastMemeMediaCache: RoastMemeMediaCache
+
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val milestoneEvaluator = RoastMilestoneEvaluator()
 
     private var windowManager: WindowManager? = null
     private var rootView: LinearLayout? = null
@@ -84,10 +98,16 @@ class ReelsCounterFloatingService : Service() {
     private var mascotAvatarView: MascotProgressAvatarView? = null
     private var countTextView: TextView? = null
     private var expandedPanel: LinearLayout? = null
+    private var roastGifView: ImageView? = null
     private var roastTextView: TextView? = null
     private var layoutParams: WindowManager.LayoutParams? = null
+
+    private var activeAnimatedDrawable: AnimatedImageDrawable? = null
+    private var autoCollapseJob: Job? = null
+    private var gifLoadJob: Job? = null
     private var isExpanded = false
     private var latestTodayCount = 0
+    private var latestMood: MascotMood = MascotMood.FRESH
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -105,7 +125,9 @@ class ReelsCounterFloatingService : Service() {
 
         val initialCount = (intent?.getIntExtra(EXTRA_INITIAL_COUNT, -1) ?: -1).coerceAtLeast(0)
         latestTodayCount = initialCount
-        val initialMood = MascotMood.resolve(initialCount, appPreferences.dailyLimitGoal)
+        val initialLimit = appPreferences.dailyLimitGoal.coerceAtLeast(1)
+        val initialMood = MascotMood.resolve(initialCount, initialLimit)
+        latestMood = initialMood
         val notification = buildForegroundNotification(initialCount, initialMood)
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -129,7 +151,6 @@ class ReelsCounterFloatingService : Service() {
         }
 
         _isRunning.value = true
-        val initialLimit = appPreferences.dailyLimitGoal.coerceAtLeast(1)
         val initialProgress = initialCount.toFloat() / initialLimit.toFloat()
         if (rootView == null) {
             attachBubbleView(initialCount, initialMood, initialProgress)
@@ -143,6 +164,9 @@ class ReelsCounterFloatingService : Service() {
 
     override fun onDestroy() {
         _isRunning.value = false
+        stopGifPlayback()
+        autoCollapseJob?.cancel()
+        gifLoadJob?.cancel()
         detachBubbleView()
         serviceScope.cancel()
         super.onDestroy()
@@ -150,24 +174,34 @@ class ReelsCounterFloatingService : Service() {
 
     private fun observeLiveStats() {
         serviceScope.launch {
+            var initialized = false
             combine(
                 reelsRepository.observeTotalCountForDate(),
                 blockingRepository.observeConfig()
             ) { todayCount, blockConfig ->
                 Pair(todayCount, blockConfig)
             }.collect { (todayCount, blockConfig) ->
+                val countChanged = initialized && todayCount != latestTodayCount
+                initialized = true
                 latestTodayCount = todayCount
+
                 val limitRef = if (blockConfig.isBlockEnabled) {
                     blockConfig.reelsAllowedCount.coerceAtLeast(1)
                 } else {
                     appPreferences.dailyLimitGoal
                 }
                 val mood = MascotMood.resolve(todayCount, limitRef)
+                latestMood = mood
                 val progress = todayCount.toFloat() / limitRef.coerceAtLeast(1).toFloat()
                 updatePillAppearance(todayCount, mood, progress)
-                roastTextView?.text = roastMemeSelector.peekNext(todayCount).formattedCaption
+
                 val nm = getSystemService(NotificationManager::class.java)
                 nm?.notify(NOTIFICATION_ID, buildForegroundNotification(todayCount, mood))
+
+                if (countChanged && milestoneEvaluator.onCountObserved(todayCount)) {
+                    // Auto-pop animated roast GIF card at milestone (10, 20, 30...)
+                    openRoastPopover(autoCollapseAfterMs = MILESTONE_AUTO_COLLAPSE_MS)
+                }
             }
         }
     }
@@ -180,7 +214,10 @@ class ReelsCounterFloatingService : Service() {
         pillContainer?.background = GradientDrawable().apply {
             setColor(Color.argb(238, 13, 16, 22))
             cornerRadius = 999f
-            setStroke((1.2f * density).toInt().coerceAtLeast(1), Color.argb(120, Color.red(accentArgb), Color.green(accentArgb), Color.blue(accentArgb)))
+            setStroke(
+                (1.2f * density).toInt().coerceAtLeast(1),
+                Color.argb(120, Color.red(accentArgb), Color.green(accentArgb), Color.blue(accentArgb))
+            )
         }
     }
 
@@ -226,13 +263,33 @@ class ReelsCounterFloatingService : Service() {
         pill.addView(countTv)
         root.addView(pill)
 
-        // Expanded obsidian glass popover: sharp roast + high-contrast white Exit App pill + quiet Hide 15m
+        // Expanded Animated Roast GIF Card
+        val gifRadius = 14f * density
+        val gifView = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setBackgroundColor(Color.parseColor("#0A0D12"))
+            clipToOutline = true
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, gifRadius)
+                }
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(188), dp(140)).apply {
+                bottomMargin = dp(10)
+            }
+            setOnClickListener {
+                // Tap GIF to cycle next roast
+                openRoastPopover(autoCollapseAfterMs = null)
+            }
+        }
+        roastGifView = gifView
+
         val roastTv = TextView(this).apply {
             text = roastMemeSelector.peekNext(initialCount).formattedCaption
             setTextColor(Color.parseColor("#F5F7FA"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            maxWidth = dp(200)
+            maxWidth = dp(192)
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, dp(10))
         }
@@ -276,17 +333,18 @@ class ReelsCounterFloatingService : Service() {
             gravity = Gravity.CENTER_HORIZONTAL
             visibility = View.GONE
             background = GradientDrawable().apply {
-                setColor(Color.argb(242, 13, 16, 22))
-                cornerRadius = 20f * density
-                setStroke(dp(1).coerceAtLeast(1), Color.argb(42, 255, 255, 255))
+                setColor(Color.argb(244, 13, 16, 22))
+                cornerRadius = 22f * density
+                setStroke(dp(1).coerceAtLeast(1), Color.argb(46, 255, 255, 255))
             }
-            setPadding(dp(16), dp(14), dp(16), dp(12))
+            setPadding(dp(12), dp(12), dp(12), dp(10))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
                 topMargin = dp(8)
             }
+            addView(gifView)
             addView(roastTv)
             addView(exitBtn)
             addView(hideLink)
@@ -341,7 +399,11 @@ class ReelsCounterFloatingService : Service() {
                 }
                 MotionEvent.ACTION_UP -> {
                     if (!moved) {
-                        toggleExpanded()
+                        if (isExpanded) {
+                            collapseRoastPopover()
+                        } else {
+                            openRoastPopover(autoCollapseAfterMs = null)
+                        }
                     } else {
                         snapToHorizontalEdge(wm, root, params)
                     }
@@ -360,12 +422,46 @@ class ReelsCounterFloatingService : Service() {
         }
     }
 
-    private fun toggleExpanded() {
-        isExpanded = !isExpanded
-        if (isExpanded) {
-            roastTextView?.text = roastMemeSelector.consumeNext(latestTodayCount).formattedCaption
+    private fun openRoastPopover(autoCollapseAfterMs: Long?) {
+        isExpanded = true
+        autoCollapseJob?.cancel()
+        val pick = roastMemeSelector.consumeNext(latestTodayCount)
+        roastTextView?.text = pick.formattedCaption
+        expandedPanel?.visibility = View.VISIBLE
+
+        gifLoadJob?.cancel()
+        gifLoadJob = serviceScope.launch {
+            val drawable = roastMemeMediaCache.loadDrawable(pick.meme, latestMood)
+            bindGifDrawable(drawable)
         }
-        expandedPanel?.visibility = if (isExpanded) View.VISIBLE else View.GONE
+
+        if (autoCollapseAfterMs != null) {
+            autoCollapseJob = serviceScope.launch {
+                delay(autoCollapseAfterMs)
+                collapseRoastPopover()
+            }
+        }
+    }
+
+    private fun collapseRoastPopover() {
+        isExpanded = false
+        autoCollapseJob?.cancel()
+        stopGifPlayback()
+        expandedPanel?.visibility = View.GONE
+    }
+
+    private fun bindGifDrawable(drawable: Drawable?) {
+        stopGifPlayback()
+        if (drawable == null) return
+        roastGifView?.setImageDrawable(drawable)
+        val anim = drawable as? AnimatedImageDrawable
+        activeAnimatedDrawable = anim
+        anim?.start()
+    }
+
+    private fun stopGifPlayback() {
+        activeAnimatedDrawable?.stop()
+        activeAnimatedDrawable = null
     }
 
     private fun snapToHorizontalEdge(
@@ -395,6 +491,7 @@ class ReelsCounterFloatingService : Service() {
         mascotAvatarView = null
         countTextView = null
         expandedPanel = null
+        roastGifView = null
         roastTextView = null
         layoutParams = null
     }
@@ -432,6 +529,7 @@ class ReelsCounterFloatingService : Service() {
     companion object {
         private const val TAG = "ReelsBubbleService"
         private const val NOTIFICATION_ID = NotificationIds.FLOATING_BUBBLE_FGS
+        private const val MILESTONE_AUTO_COLLAPSE_MS = 6_000L
         const val EXTRA_INITIAL_COUNT = "extra_initial_count"
         const val ACTION_STOP = "com.evertrail.doomscroll.bubble.STOP"
 

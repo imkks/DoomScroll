@@ -81,8 +81,11 @@ object RoastMemeCatalogParser {
 
                 val url = obj.optString("url", "").trim()
                     .takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
-                // Reject non-HTTPS media URLs for transport safety
-                if (url != null && !url.startsWith("https://", ignoreCase = true)) continue
+                // Allow only HTTPS remote media URLs or bundled asset:// clips
+                val isAllowedUrl = url == null ||
+                    url.startsWith("https://", ignoreCase = true) ||
+                    url.startsWith("asset://", ignoreCase = true)
+                if (!isAllowedUrl) continue
 
                 val source = obj.optString("source", "").trim()
                     .takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }

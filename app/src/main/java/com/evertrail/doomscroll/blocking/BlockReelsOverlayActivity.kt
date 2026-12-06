@@ -68,9 +68,10 @@ import com.evertrail.doomscroll.core.config.BlockingDefaults
 import com.evertrail.doomscroll.counter.AccessibilityAction
 import com.evertrail.doomscroll.counter.AccessibilityActionBus
 import com.evertrail.doomscroll.detector.TargetApps
+import com.evertrail.doomscroll.meme.RoastMemeMediaCache
 import com.evertrail.doomscroll.meme.RoastMemePick
 import com.evertrail.doomscroll.meme.RoastMemeSelector
-import com.evertrail.doomscroll.ui.components.DoomMascotHero
+import com.evertrail.doomscroll.ui.components.AnimatedRoastMedia
 import com.evertrail.doomscroll.ui.components.MascotMood
 import com.evertrail.doomscroll.ui.components.ObsidianCard
 import com.evertrail.doomscroll.ui.theme.ObsidianColors
@@ -100,6 +101,9 @@ class BlockReelsOverlayActivity : ComponentActivity() {
 
     @Inject
     lateinit var roastMemeSelector: RoastMemeSelector
+
+    @Inject
+    lateinit var roastMemeMediaCache: RoastMemeMediaCache
 
     private lateinit var nfcGateReader: NfcGateReader
 
@@ -145,6 +149,7 @@ class BlockReelsOverlayActivity : ComponentActivity() {
                     pendingGateAction = pendingGateAction.value,
                     blockEngine = blockEngine,
                     roastMemeSelector = roastMemeSelector,
+                    roastMemeMediaCache = roastMemeMediaCache,
                     onLeaveApp = ::leaveTargetApp,
                     onRequestGate = { action -> pendingGateAction.value = action },
                     onCancelGate = { pendingGateAction.value = null },
@@ -245,6 +250,7 @@ private fun BlockOverlayContent(
     pendingGateAction: PendingGateAction?,
     blockEngine: BlockEngine,
     roastMemeSelector: RoastMemeSelector,
+    roastMemeMediaCache: RoastMemeMediaCache,
     onLeaveApp: () -> Unit,
     onRequestGate: (PendingGateAction) -> Unit,
     onCancelGate: () -> Unit,
@@ -314,7 +320,16 @@ private fun BlockOverlayContent(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    DoomMascotHero(mood = MascotMood.MELTING, size = 164.dp)
+                    AnimatedRoastMedia(
+                        meme = roastPick?.meme,
+                        fallbackMood = MascotMood.MELTING,
+                        mediaCache = roastMemeMediaCache,
+                        modifier = Modifier.size(width = 236.dp, height = 186.dp),
+                        accentColor = ObsidianColors.Crimson,
+                        onClick = {
+                            roastPick = roastMemeSelector.consumeNext(uiState.totalReelsToday)
+                        }
+                    )
 
                     Text(
                         text = "STOP SCROLLING.",

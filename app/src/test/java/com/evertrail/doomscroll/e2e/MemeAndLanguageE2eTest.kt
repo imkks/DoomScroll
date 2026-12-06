@@ -6,12 +6,16 @@ import com.evertrail.doomscroll.core.config.HttpGetResponse
 import com.evertrail.doomscroll.core.config.HttpGetTransport
 import com.evertrail.doomscroll.core.config.RemoteSyncResult
 import com.evertrail.doomscroll.core.data.prefs.AppPreferences
+import com.evertrail.doomscroll.meme.MediaDownloadTransport
 import com.evertrail.doomscroll.meme.MemeLanguage
 import com.evertrail.doomscroll.meme.MemeLanguageDetector
 import com.evertrail.doomscroll.meme.MemeLanguageVoter
+import com.evertrail.doomscroll.meme.RoastMeme
 import com.evertrail.doomscroll.meme.RoastMemeCatalogFetcher
 import com.evertrail.doomscroll.meme.RoastMemeCatalogStore
+import com.evertrail.doomscroll.meme.RoastMemeMediaCache
 import com.evertrail.doomscroll.meme.RoastMemeSelector
+import com.evertrail.doomscroll.meme.RoastMilestoneEvaluator
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest
 import org.junit.Before
@@ -214,5 +218,60 @@ class MemeAndLanguageE2eTest {
         val bundled = store.resetToBundled()
         assertThat(bundled.version).isEqualTo(1)
         assertThat(prefs.remoteRoastCatalogEtag).isNull()
+    }
+
+    @Test
+    fun milestoneAutoPopAndAnimatedMediaCache_workEndToEnd() = runTest {
+        // 1. Bundled catalog provides offline asset:// animated WebP clips for all 13 languages
+        MemeLanguage.entries.forEach { lang ->
+            val (_, pool) = store.current.poolFor(lang)
+            assertThat(pool.first().url).startsWith("asset://roast_media/")
+        }
+
+        // 2. Milestone evaluator triggers every 10 reels without duplicate firing and resets on new day
+        val evaluator = RoastMilestoneEvaluator(interval = 10)
+        assertThat(evaluator.onCountObserved(0)).isFalse()
+        assertThat(evaluator.onCountObserved(9)).isFalse()
+        assertThat(evaluator.onCountObserved(10)).isTrue()
+        assertThat(evaluator.onCountObserved(10)).isFalse()
+        assertThat(evaluator.onCountObserved(15)).isFalse()
+        assertThat(evaluator.onCountObserved(20)).isTrue()
+        // New day count resets to 1 -> 10 fires again
+        assertThat(evaluator.onCountObserved(1)).isFalse()
+        assertThat(evaluator.onCountObserved(10)).isTrue()
+
+        // 3. Remote HTTPS GIF/WebP downloads once and hits disk cache on repeat calls
+        var downloadCalls = 0
+        val fakeBytes = byteArrayOf(0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00)
+        val cache = RoastMemeMediaCache(
+            context = context,
+            transport = object : MediaDownloadTransport {
+                override fun download(url: String, maxBytes: Int): ByteArray {
+                    downloadCalls++
+                    return fakeBytes
+                }
+            }
+        )
+        cache.clearCache()
+
+        val remoteMeme = RoastMeme(
+            id = "remote_gif_1",
+            caption = "{count} reels!",
+            url = "https://cdn.example.com/roasts/shock.webp"
+        )
+        val firstFile = cache.resolveCachedFile(remoteMeme)
+        assertThat(firstFile).isNotNull()
+        assertThat(firstFile!!.readBytes()).isEqualTo(fakeBytes)
+        assertThat(downloadCalls).isEqualTo(1)
+
+        // Second lookup serves directly from disk cache without hitting network
+        val secondFile = cache.resolveCachedFile(remoteMeme)
+        assertThat(secondFile).isEqualTo(firstFile)
+        assertThat(downloadCalls).isEqualTo(1)
+
+        // Non-HTTPS URL is never downloaded
+        val insecureMeme = RoastMeme(id = "bad", caption = "no", url = "http://bad.example/a.gif")
+        assertThat(cache.resolveCachedFile(insecureMeme)).isNull()
+        assertThat(downloadCalls).isEqualTo(1)
     }
 }

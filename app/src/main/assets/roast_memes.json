@@ -2,70 +2,70 @@
   "version": 1,
   "pools": {
     "english": [
-      { "id": "en_1", "caption": "{count} reels already? Your thumb has a gym membership.", "url": null },
-      { "id": "en_2", "caption": "{count} reels down. Blink twice if you forgot what you opened your phone for.", "url": null },
-      { "id": "en_3", "caption": "Congratulations on {count} reels! Zero skills gained, 100% dopamine drained.", "url": null },
-      { "id": "en_4", "caption": "{count} reels deep. Even the algorithm thinks you need water.", "url": null }
+      { "id": "en_1", "caption": "{count} reels already? Your thumb has a gym membership.", "url": "asset://roast_media/roast_judge.webp" },
+      { "id": "en_2", "caption": "{count} reels down. Blink twice if you forgot what you opened your phone for.", "url": "asset://roast_media/roast_melt.webp" },
+      { "id": "en_3", "caption": "Congratulations on {count} reels! Zero skills gained, 100% dopamine drained.", "url": "asset://roast_media/roast_judge.webp" },
+      { "id": "en_4", "caption": "{count} reels deep. Even the algorithm thinks you need water.", "url": "asset://roast_media/roast_wake.webp" }
     ],
     "hindi": [
-      { "id": "hi_1", "caption": "{count} reels ho gaye bhai, thoda paani pee le!", "url": null },
-      { "id": "hi_2", "caption": "{count} reels! शर्म नहीं आती? Phone rakh de ab.", "url": null },
-      { "id": "hi_3", "caption": "Bas kar yaar, {count} reels dekh liye. Kal kaam bhi karna hai.", "url": null }
+      { "id": "hi_1", "caption": "{count} reels ho gaye bhai, thoda paani pee le!", "url": "asset://roast_media/roast_judge.webp" },
+      { "id": "hi_2", "caption": "{count} reels! शर्म नहीं आती? Phone rakh de ab.", "url": "asset://roast_media/roast_melt.webp" },
+      { "id": "hi_3", "caption": "Bas kar yaar, {count} reels dekh liye. Kal kaam bhi karna hai.", "url": "asset://roast_media/roast_wake.webp" }
     ],
     "tamil": [
-      { "id": "ta_1", "caption": "{count} reels aachu nanba! Phone-a keelave vai da.", "url": null },
-      { "id": "ta_2", "caption": "{count} reels! போதும் தம்பி, கொஞ்சம் ஓய்வு எடு.", "url": null },
-      { "id": "ta_3", "caption": "Semma scrolling! {count} reels mudinjiduchu, konjam break edu.", "url": null }
+      { "id": "ta_1", "caption": "{count} reels aachu nanba! Phone-a keelave vai da.", "url": "asset://roast_media/roast_judge.webp" },
+      { "id": "ta_2", "caption": "{count} reels! போதும் தம்பி, கொஞ்சம் ஓய்வு எடு.", "url": "asset://roast_media/roast_melt.webp" },
+      { "id": "ta_3", "caption": "Semma scrolling! {count} reels mudinjiduchu, konjam break edu.", "url": "asset://roast_media/roast_wake.webp" }
     ],
     "telugu": [
-      { "id": "te_1", "caption": "{count} reels ayipoyayi babai! Phone pakkana pettu.", "url": null },
-      { "id": "te_2", "caption": "{count} reels! చాలు ఇంకా, కొంచెం విశ్రాంతి తీసుకో.", "url": null },
-      { "id": "te_3", "caption": "Enti idi, {count} reels continuously? Break theesko!", "url": null }
+      { "id": "te_1", "caption": "{count} reels ayipoyayi babai! Phone pakkana pettu.", "url": "asset://roast_media/roast_judge.webp" },
+      { "id": "te_2", "caption": "{count} reels! చాలు ఇంకా, కొంచెం విశ్రాంతి తీసుకో.", "url": "asset://roast_media/roast_melt.webp" },
+      { "id": "te_3", "caption": "Enti idi, {count} reels continuously? Break theesko!", "url": "asset://roast_media/roast_wake.webp" }
     ],
     "kannada": [
-      { "id": "kn_1", "caption": "{count} reels aitu maga! Swalpa phone kelege idu.", "url": null },
-      { "id": "kn_2", "caption": "{count} reels! ಸಾಕು ಇನ್ನ, ಸ್ವಲ್ಪ ವಿರಾಮ ತಗೋ.", "url": null },
-      { "id": "kn_3", "caption": "Sakkath scrolling aitu, {count} reels! Break tago guru.", "url": null }
+      { "id": "kn_1", "caption": "{count} reels aitu maga! Swalpa phone kelege idu.", "url": "asset://roast_media/roast_judge.webp" },
+      { "id": "kn_2", "caption": "{count} reels! ಸಾಕು ಇನ್ನ, ಸ್ವಲ್ಪ ವಿರಾಮ ತಗೋ.", "url": "asset://roast_media/roast_melt.webp" },
+      { "id": "kn_3", "caption": "Sakkath scrolling aitu, {count} reels! Break tago guru.", "url": "asset://roast_media/roast_wake.webp" }
     ],
     "malayalam": [
-      { "id": "ml_1", "caption": "{count} reels aayi machane! Phone onnu thaazhe vekku.", "url": null },
-      { "id": "ml_2", "caption": "{count} reels! മതി മോനേ, കുറച്ച് വിശ്രമിക്കൂ.", "url": null },
-      { "id": "ml_3", "caption": "Pwoli scrolling alla, {count} reels kazhinju! Break edukk.", "url": null }
+      { "id": "ml_1", "caption": "{count} reels aayi machane! Phone onnu thaazhe vekku.", "url": "asset://roast_media/roast_judge.webp" },
+      { "id": "ml_2", "caption": "{count} reels! മതി മോനേ, കുറച്ച് വിശ്രമിക്കൂ.", "url": "asset://roast_media/roast_melt.webp" },
+      { "id": "ml_3", "caption": "Pwoli scrolling alla, {count} reels kazhinju! Break edukk.", "url": "asset://roast_media/roast_wake.webp" }
     ],
     "pakistan": [
-      { "id": "pk_1", "caption": "{count} reels ho gayin yaar! Ab phone rakh bhi do.", "url": null },
-      { "id": "pk_2", "caption": "{count} reels! بس کریں اب، تھوڑا آرام کر لیں۔", "url": null },
-      { "id": "pk_3", "caption": "Itni scrolling? {count} reels ke baad chai break banta hai.", "url": null }
+      { "id": "pk_1", "caption": "{count} reels ho gayin yaar! Ab phone rakh bhi do.", "url": "asset://roast_media/roast_judge.webp" },
+      { "id": "pk_2", "caption": "{count} reels! بس کریں اب، تھوڑا آرام کر لیں۔", "url": "asset://roast_media/roast_melt.webp" },
+      { "id": "pk_3", "caption": "Itni scrolling? {count} reels ke baad chai break banta hai.", "url": "asset://roast_media/roast_wake.webp" }
     ],
     "bangla": [
-      { "id": "bn_1", "caption": "{count} reels হয়ে গেছে! এবার ফোনটা একটু রাখো।", "url": null },
-      { "id": "bn_2", "caption": "{count} reels! চোখ দুটোকে একটু রেস্ট দাও ভাই।", "url": null },
-      { "id": "bn_3", "caption": "{count} reels শেষ, আর কত স্ক্রল করবে?", "url": null }
+      { "id": "bn_1", "caption": "{count} reels হয়ে গেছে! এবার ফোনটা একটু রাখো।", "url": "asset://roast_media/roast_judge.webp" },
+      { "id": "bn_2", "caption": "{count} reels! চোখ দুটোকে একটু রেস্ট দাও ভাই।", "url": "asset://roast_media/roast_melt.webp" },
+      { "id": "bn_3", "caption": "{count} reels শেষ, আর কত স্ক্রল করবে?", "url": "asset://roast_media/roast_wake.webp" }
     ],
     "indonesia": [
-      { "id": "id_1", "caption": "Sudah {count} reels nih! Istirahat dulu yuk.", "url": null },
-      { "id": "id_2", "caption": "{count} reels tanpa henti? Jempolnya gak capek?", "url": null },
-      { "id": "id_3", "caption": "Taruh HP-nya bentar, sudah {count} reels hari ini.", "url": null }
+      { "id": "id_1", "caption": "Sudah {count} reels nih! Istirahat dulu yuk.", "url": "asset://roast_media/roast_judge.webp" },
+      { "id": "id_2", "caption": "{count} reels tanpa henti? Jempolnya gak capek?", "url": "asset://roast_media/roast_melt.webp" },
+      { "id": "id_3", "caption": "Taruh HP-nya bentar, sudah {count} reels hari ini.", "url": "asset://roast_media/roast_wake.webp" }
     ],
     "nepal": [
-      { "id": "np_1", "caption": "{count} reels भइसक्यो! अब फोन एकछिन राख।", "url": null },
-      { "id": "np_2", "caption": "{count} reels! आँखालाई अलि आराम देऊ यार।", "url": null },
-      { "id": "np_3", "caption": "अति भयो, {count} reels हेरिसक्यौ!", "url": null }
+      { "id": "np_1", "caption": "{count} reels भइसक्यो! अब फोन एकछिन राख।", "url": "asset://roast_media/roast_judge.webp" },
+      { "id": "np_2", "caption": "{count} reels! आँखालाई अलि आराम देऊ यार।", "url": "asset://roast_media/roast_melt.webp" },
+      { "id": "np_3", "caption": "अति भयो, {count} reels हेरिसक्यौ!", "url": "asset://roast_media/roast_wake.webp" }
     ],
     "portuguese_br": [
-      { "id": "pt_1", "caption": "Já foram {count} reels! Larga o celular um pouco.", "url": null },
-      { "id": "pt_2", "caption": "{count} reels seguidos? Seu polegar pediu férias.", "url": null },
-      { "id": "pt_3", "caption": "Respira! {count} reels hoje já deu por agora.", "url": null }
+      { "id": "pt_1", "caption": "Já foram {count} reels! Larga o celular um pouco.", "url": "asset://roast_media/roast_judge.webp" },
+      { "id": "pt_2", "caption": "{count} reels seguidos? Seu polegar pediu férias.", "url": "asset://roast_media/roast_melt.webp" },
+      { "id": "pt_3", "caption": "Respira! {count} reels hoje já deu por agora.", "url": "asset://roast_media/roast_wake.webp" }
     ],
     "turkish": [
-      { "id": "tr_1", "caption": "{count} reels oldu bile! Telefonu biraz bırak.", "url": null },
-      { "id": "tr_2", "caption": "{count} reels! Başparmağın biraz molayı hak etti.", "url": null },
-      { "id": "tr_3", "caption": "Yeter artık, {count} reels izledin bugün.", "url": null }
+      { "id": "tr_1", "caption": "{count} reels oldu bile! Telefonu biraz bırak.", "url": "asset://roast_media/roast_judge.webp" },
+      { "id": "tr_2", "caption": "{count} reels! Başparmağın biraz molayı hak etti.", "url": "asset://roast_media/roast_melt.webp" },
+      { "id": "tr_3", "caption": "Yeter artık, {count} reels izledin bugün.", "url": "asset://roast_media/roast_wake.webp" }
     ],
     "arabic": [
-      { "id": "ar_1", "caption": "شاهدت {count} ريلز بالفعل! ضع الهاتف جانباً قليلاً.", "url": null },
-      { "id": "ar_2", "caption": "{count} ريلز متواصلة؟ عيناك تحتاجان للراحة الآن.", "url": null },
-      { "id": "ar_3", "caption": "كفى تمريرًا! وصلت إلى {count} ريلز اليوم.", "url": null }
+      { "id": "ar_1", "caption": "شاهدت {count} ريلز بالفعل! ضع الهاتف جانباً قليلاً.", "url": "asset://roast_media/roast_judge.webp" },
+      { "id": "ar_2", "caption": "{count} ريلز متواصلة؟ عيناك تحتاجان للراحة الآن.", "url": "asset://roast_media/roast_melt.webp" },
+      { "id": "ar_3", "caption": "كفى تمريرًا! وصلت إلى {count} ريلز اليوم.", "url": "asset://roast_media/roast_wake.webp" }
     ]
   }
 }
