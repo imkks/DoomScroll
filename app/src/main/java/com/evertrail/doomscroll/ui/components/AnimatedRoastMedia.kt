@@ -59,7 +59,7 @@ fun AnimatedRoastMedia(
     Box(
         modifier = modifier
             .clip(shape)
-            .background(ObsidianColors.Surface1)
+            .background(Color(0xFF0A0D12))
             .border(1.dp, accentColor.copy(alpha = 0.42f), shape)
             .let { if (onClick != null) it.clickable(onClick = onClick) else it },
         contentAlignment = Alignment.Center
@@ -69,7 +69,8 @@ fun AnimatedRoastMedia(
             AndroidView(
                 factory = { ctx ->
                     ImageView(ctx).apply {
-                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        adjustViewBounds = true
                         addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
                             override fun onViewAttachedToWindow(v: View) {
                                 ((v as? ImageView)?.drawable as? AnimatedImageDrawable)?.let { anim ->

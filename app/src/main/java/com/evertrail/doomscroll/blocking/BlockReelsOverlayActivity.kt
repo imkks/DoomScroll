@@ -325,7 +325,9 @@ private fun BlockOverlayContent(
                         meme = roastPick?.meme,
                         fallbackMood = MascotMood.MELTING,
                         mediaCache = roastMemeMediaCache,
-                        modifier = Modifier.size(width = 236.dp, height = 186.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(248.dp),
                         accentColor = ObsidianColors.Crimson
                     )
 

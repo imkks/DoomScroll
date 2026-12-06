@@ -436,9 +436,12 @@ class ReelsCounterFloatingService : Service() {
         headerRow = header
 
         // Animated Roast WebP view (visible in MILESTONE_ROAST & NIGHT_RECEIPT, hidden in MANUAL_MENU)
-        val gifRadius = 14f * density
+        val screenWidth = resources.displayMetrics.widthPixels
+        val memeWidthPx = minOf(dp(264), (screenWidth - dp(48)).coerceAtLeast(dp(220)))
+        val gifRadius = 16f * density
         val gifView = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = true
             setBackgroundColor(Color.parseColor("#0A0D12"))
             clipToOutline = true
             outlineProvider = object : ViewOutlineProvider() {
@@ -446,7 +449,7 @@ class ReelsCounterFloatingService : Service() {
                     outline.setRoundRect(0, 0, view.width, view.height, gifRadius)
                 }
             }
-            layoutParams = LinearLayout.LayoutParams(dp(196), dp(144)).apply {
+            layoutParams = LinearLayout.LayoutParams(memeWidthPx, dp(212)).apply {
                 bottomMargin = dp(10)
             }
         }
@@ -454,9 +457,9 @@ class ReelsCounterFloatingService : Service() {
 
         val roastTv = TextView(this).apply {
             setTextColor(Color.parseColor("#F5F7FA"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            maxWidth = dp(196)
+            maxWidth = memeWidthPx
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, dp(6))
         }
@@ -464,9 +467,9 @@ class ReelsCounterFloatingService : Service() {
 
         val subtextTv = TextView(this).apply {
             setTextColor(Color.parseColor("#A7B0C0"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.MONOSPACE
-            maxWidth = dp(196)
+            maxWidth = memeWidthPx
             gravity = Gravity.CENTER
             visibility = View.GONE
             setPadding(0, 0, 0, dp(10))
@@ -541,7 +544,6 @@ class ReelsCounterFloatingService : Service() {
 
         updatePillAppearance(initialCount, initialMood, initialProgress)
 
-        val screenWidth = resources.displayMetrics.widthPixels
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -710,6 +712,18 @@ class ReelsCounterFloatingService : Service() {
         val view = rootView ?: return
         val wm = windowManager ?: return
         val params = layoutParams ?: return
+        if (expandedMode != ExpandedMode.NONE) {
+            val density = resources.displayMetrics.density
+            val screenWidth = resources.displayMetrics.widthPixels
+            val margin = (12 * density).toInt()
+            val expectedCardWidth = minOf((288 * density).toInt(), screenWidth - margin * 2)
+            val maxX = (screenWidth - expectedCardWidth - margin).coerceAtLeast(margin)
+            if (params.x > maxX) {
+                params.x = maxX
+            } else if (params.x < margin) {
+                params.x = margin
+            }
+        }
         view.requestLayout()
         runCatching { wm.updateViewLayout(view, params) }
     }
@@ -718,6 +732,23 @@ class ReelsCounterFloatingService : Service() {
         stopGifPlayback()
         val gifView = roastGifView ?: return
         if (drawable == null) return
+
+        // Dynamically match GIF aspect ratio within generous bounds so tall/wide memes never crop
+        val density = resources.displayMetrics.density
+        val iw = drawable.intrinsicWidth
+        val ih = drawable.intrinsicHeight
+        val lp = gifView.layoutParams
+        if (iw > 0 && ih > 0 && lp != null && lp.width > 0) {
+            val naturalHeight = (lp.width.toFloat() * ih.toFloat() / iw.toFloat()).toInt()
+            val minH = (172 * density).toInt()
+            val maxH = (268 * density).toInt()
+            val targetH = naturalHeight.coerceIn(minH, maxH)
+            if (lp.height != targetH) {
+                lp.height = targetH
+                gifView.layoutParams = lp
+            }
+        }
+
         gifView.setImageDrawable(drawable)
         val anim = drawable as? AnimatedImageDrawable
         activeAnimatedDrawable = anim
