@@ -9,6 +9,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -43,6 +46,7 @@ import com.evertrail.doomscroll.detector.TargetApps
 import com.evertrail.doomscroll.engagement.ReelRecallOverlayActivity
 import com.evertrail.doomscroll.engagement.SealedGuessActivity
 import com.evertrail.doomscroll.lock.D1LockController
+import com.evertrail.doomscroll.meme.MemeLanguage
 import com.evertrail.doomscroll.ui.MainViewModel
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -58,6 +62,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FunctionalShellScreen(
     viewModel: MainViewModel = hiltViewModel()
@@ -83,6 +88,11 @@ private fun FunctionalShellScreen(
     val detectorRules by viewModel.detectorRules.collectAsStateWithLifecycle()
     val remoteRulesUrl by viewModel.remoteRulesUrl.collectAsStateWithLifecycle()
     val remoteSyncStatus by viewModel.remoteSyncStatus.collectAsStateWithLifecycle()
+    val memeLanguageState by viewModel.memeLanguageState.collectAsStateWithLifecycle()
+    val roastCatalog by viewModel.roastCatalog.collectAsStateWithLifecycle()
+    val currentRoastPick by viewModel.currentRoastPick.collectAsStateWithLifecycle()
+    val remoteRoastUrl by viewModel.remoteRoastUrl.collectAsStateWithLifecycle()
+    val remoteRoastSyncStatus by viewModel.remoteRoastSyncStatus.collectAsStateWithLifecycle()
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -414,6 +424,68 @@ private fun FunctionalShellScreen(
                         }
                         OutlinedButton(onClick = viewModel::resetDetectorRulesToBundled) {
                             Text("Reset Defaults")
+                        }
+                    }
+                }
+            }
+
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val lockMode = when {
+                        memeLanguageState.isManualOverride -> "Manual"
+                        memeLanguageState.isLocked -> "Auto-locked"
+                        else -> "Auto-detecting (${memeLanguageState.votes.values.sum()} votes)"
+                    }
+                    Text("Meme & Language", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Active: ${memeLanguageState.activeLanguage.nativeLabel} (${memeLanguageState.activeLanguage.code}) • $lockMode",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        "Catalog: v${roastCatalog.version} (${roastCatalog.totalMemeCount} memes) • $remoteRoastSyncStatus",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        text = "\"${currentRoastPick.formattedCaption}\"",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        MemeLanguage.entries.forEach { lang ->
+                            FilterChip(
+                                selected = memeLanguageState.activeLanguage == lang,
+                                onClick = { viewModel.selectMemeLanguage(lang) },
+                                label = { Text(lang.nativeLabel) }
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = viewModel::nextRoastPreview) {
+                            Text("Next Roast")
+                        }
+                        OutlinedButton(onClick = viewModel::resetMemeLanguageAutoDetect) {
+                            Text("Auto-Detect")
+                        }
+                    }
+                    OutlinedTextField(
+                        value = remoteRoastUrl,
+                        onValueChange = viewModel::updateRemoteRoastUrl,
+                        label = { Text("Roast Catalog URL (https://...)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = viewModel::syncRemoteRoastCatalog) {
+                            Text("Sync Catalog")
+                        }
+                        OutlinedButton(onClick = viewModel::resetRoastCatalogToBundled) {
+                            Text("Reset Catalog")
                         }
                     }
                 }

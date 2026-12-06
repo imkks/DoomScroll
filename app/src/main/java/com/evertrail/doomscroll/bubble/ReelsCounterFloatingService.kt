@@ -32,6 +32,7 @@ import com.evertrail.doomscroll.core.data.repository.BlockingRepository
 import com.evertrail.doomscroll.core.data.repository.ReelsRepository
 import com.evertrail.doomscroll.counter.AccessibilityAction
 import com.evertrail.doomscroll.counter.AccessibilityActionBus
+import com.evertrail.doomscroll.meme.RoastMemeSelector
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -64,6 +65,9 @@ class ReelsCounterFloatingService : Service() {
     @Inject
     lateinit var accessibilityActionBus: AccessibilityActionBus
 
+    @Inject
+    lateinit var roastMemeSelector: RoastMemeSelector
+
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private var windowManager: WindowManager? = null
@@ -71,8 +75,10 @@ class ReelsCounterFloatingService : Service() {
     private var countTextView: TextView? = null
     private var expandedPanel: LinearLayout? = null
     private var detailTextView: TextView? = null
+    private var roastTextView: TextView? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var isExpanded = false
+    private var latestTodayCount = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -137,6 +143,7 @@ class ReelsCounterFloatingService : Service() {
             ) { todayCount, blockConfig ->
                 Pair(todayCount, blockConfig)
             }.collect { (todayCount, blockConfig) ->
+                latestTodayCount = todayCount
                 countTextView?.text = todayCount.toString()
                 val limitText = if (blockConfig.isBlockEnabled) {
                     "Limit: ${blockConfig.reelsAllowedCount} reels"
@@ -144,6 +151,7 @@ class ReelsCounterFloatingService : Service() {
                     "Blocking OFF"
                 }
                 detailTextView?.text = "Today: $todayCount reels\n$limitText"
+                roastTextView?.text = roastMemeSelector.peekNext(todayCount).formattedCaption
             }
         }
     }
@@ -180,9 +188,18 @@ class ReelsCounterFloatingService : Service() {
             text = "Today: $initialCount reels"
             setTextColor(Color.LTGRAY)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding(0, (6 * density).toInt(), 0, (6 * density).toInt())
+            setPadding(0, (6 * density).toInt(), 0, (4 * density).toInt())
         }
         detailTextView = detailTv
+
+        val roastTv = TextView(this).apply {
+            text = roastMemeSelector.peekNext(initialCount).formattedCaption
+            setTextColor(Color.rgb(255, 214, 102))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            maxWidth = (220 * density).toInt()
+            setPadding(0, 0, 0, (6 * density).toInt())
+        }
+        roastTextView = roastTv
 
         val actionsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -209,6 +226,7 @@ class ReelsCounterFloatingService : Service() {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
             addView(detailTv)
+            addView(roastTv)
             addView(actionsRow)
         }
         expandedPanel = panel
@@ -279,6 +297,9 @@ class ReelsCounterFloatingService : Service() {
 
     private fun toggleExpanded() {
         isExpanded = !isExpanded
+        if (isExpanded) {
+            roastTextView?.text = roastMemeSelector.consumeNext(latestTodayCount).formattedCaption
+        }
         expandedPanel?.visibility = if (isExpanded) View.VISIBLE else View.GONE
     }
 
@@ -308,6 +329,7 @@ class ReelsCounterFloatingService : Service() {
         countTextView = null
         expandedPanel = null
         detailTextView = null
+        roastTextView = null
         layoutParams = null
     }
 

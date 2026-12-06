@@ -31,6 +31,14 @@ import com.evertrail.doomscroll.engagement.WeeklyStats
 import com.evertrail.doomscroll.lock.D1LockAlarmScheduler
 import com.evertrail.doomscroll.lock.D1LockController
 import com.evertrail.doomscroll.lock.D1LockOverlayLauncher
+import com.evertrail.doomscroll.meme.MemeLanguage
+import com.evertrail.doomscroll.meme.MemeLanguageState
+import com.evertrail.doomscroll.meme.MemeLanguageVoter
+import com.evertrail.doomscroll.meme.RoastMemeCatalog
+import com.evertrail.doomscroll.meme.RoastMemeCatalogFetcher
+import com.evertrail.doomscroll.meme.RoastMemeCatalogStore
+import com.evertrail.doomscroll.meme.RoastMemePick
+import com.evertrail.doomscroll.meme.RoastMemeSelector
 import com.evertrail.doomscroll.widget.WidgetUpdater
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,6 +65,10 @@ class MainViewModel @Inject constructor(
     private val sealedGuessManager: SealedGuessManager,
     private val detectorRulesStore: DetectorRulesStore,
     private val remoteDetectorConfigFetcher: RemoteDetectorConfigFetcher,
+    private val memeLanguageVoter: MemeLanguageVoter,
+    private val roastMemeCatalogStore: RoastMemeCatalogStore,
+    private val roastMemeSelector: RoastMemeSelector,
+    private val roastMemeCatalogFetcher: RoastMemeCatalogFetcher,
     val d1LockOverlayLauncher: D1LockOverlayLauncher,
     val blockOverlayLauncher: BlockOverlayLauncher,
     val floatingBubbleController: FloatingBubbleController,
@@ -80,6 +92,17 @@ class MainViewModel @Inject constructor(
 
     private val _remoteSyncStatus = MutableStateFlow("Idle")
     val remoteSyncStatus: StateFlow<String> = _remoteSyncStatus.asStateFlow()
+
+    val memeLanguageState: StateFlow<MemeLanguageState> = memeLanguageVoter.state
+    val roastCatalog: StateFlow<RoastMemeCatalog> = roastMemeCatalogStore.catalog
+
+    private val _remoteRoastUrl = MutableStateFlow(appPreferences.remoteRoastCatalogUrl)
+    val remoteRoastUrl: StateFlow<String> = _remoteRoastUrl.asStateFlow()
+
+    private val _remoteRoastSyncStatus = MutableStateFlow("Idle")
+    val remoteRoastSyncStatus: StateFlow<String> = _remoteRoastSyncStatus.asStateFlow()
+
+    private val _roastRefreshTick = MutableStateFlow(0L)
 
     private val _dailyGoal = MutableStateFlow(appPreferences.dailyLimitGoal)
     val dailyGoal: StateFlow<Int> = _dailyGoal.asStateFlow()
@@ -119,6 +142,19 @@ class MainViewModel @Inject constructor(
 
     val todayGuess = sealedGuessManager.observeTodayGuess()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val currentRoastPick: StateFlow<RoastMemePick> = combine(
+        reelsRepository.observeTotalCountForDate(),
+        memeLanguageVoter.state,
+        roastMemeCatalogStore.catalog,
+        _roastRefreshTick
+    ) { count, _, _, _ ->
+        roastMemeSelector.peekNext(count)
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000),
+        roastMemeSelector.peekNext(0)
+    )
 
     fun refreshPermissions() {
         _permissions.value = permissionChecker.snapshot()
@@ -267,5 +303,41 @@ class MainViewModel @Inject constructor(
     fun resetDetectorRulesToBundled() {
         val bundled = detectorRulesStore.resetToBundled()
         _remoteSyncStatus.value = "Reset to bundled v${bundled.version}"
+    }
+
+    fun selectMemeLanguage(language: MemeLanguage) {
+        memeLanguageVoter.selectLanguageManually(language)
+    }
+
+    fun resetMemeLanguageAutoDetect() {
+        memeLanguageVoter.clearLockAndVotes()
+    }
+
+    fun nextRoastPreview() {
+        roastMemeSelector.consumeNext(todayCount.value)
+        _roastRefreshTick.value++
+    }
+
+    fun updateRemoteRoastUrl(url: String) {
+        appPreferences.remoteRoastCatalogUrl = url
+        _remoteRoastUrl.value = appPreferences.remoteRoastCatalogUrl
+    }
+
+    fun syncRemoteRoastCatalog() {
+        viewModelScope.launch {
+            _remoteRoastSyncStatus.value = "Syncing..."
+            _remoteRoastSyncStatus.value = when (val result = roastMemeCatalogFetcher.sync()) {
+                is RemoteSyncResult.Updated -> "Updated to v${result.version}"
+                RemoteSyncResult.NotModified -> "Up to date (304)"
+                RemoteSyncResult.SkippedNoUrl -> "No HTTPS URL configured"
+                is RemoteSyncResult.Rejected -> "Rejected: ${result.reason}"
+                is RemoteSyncResult.NetworkError -> "Error: ${result.reason}"
+            }
+        }
+    }
+
+    fun resetRoastCatalogToBundled() {
+        val bundled = roastMemeCatalogStore.resetToBundled()
+        _remoteRoastSyncStatus.value = "Reset to bundled v${bundled.version}"
     }
 }

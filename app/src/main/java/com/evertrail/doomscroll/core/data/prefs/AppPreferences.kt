@@ -45,6 +45,30 @@ class AppPreferences @Inject constructor(
         get() = prefs.getLong(KEY_REMOTE_RULES_LAST_SYNC_MS, 0L)
         set(value) = prefs.edit().putLong(KEY_REMOTE_RULES_LAST_SYNC_MS, value).apply()
 
+    var memeLanguageLock: String?
+        get() = prefs.getString(KEY_MEME_LANG_LOCK, null)
+        set(value) = prefs.edit().putString(KEY_MEME_LANG_LOCK, value).apply()
+
+    var memeLanguageIsManual: Boolean
+        get() = prefs.getBoolean(KEY_MEME_LANG_MANUAL, false)
+        set(value) = prefs.edit().putBoolean(KEY_MEME_LANG_MANUAL, value).apply()
+
+    var memeLanguageVotesJson: String
+        get() = prefs.getString(KEY_MEME_LANG_VOTES, "{}").orEmpty()
+        set(value) = prefs.edit().putString(KEY_MEME_LANG_VOTES, value).apply()
+
+    var roastShownCount: Long
+        get() = prefs.getLong(KEY_ROAST_SHOWN_COUNT, 0L)
+        set(value) = prefs.edit().putLong(KEY_ROAST_SHOWN_COUNT, value).apply()
+
+    var remoteRoastCatalogUrl: String
+        get() = prefs.getString(KEY_REMOTE_ROAST_URL, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_REMOTE_ROAST_URL, value.trim()).apply()
+
+    var remoteRoastCatalogEtag: String?
+        get() = prefs.getString(KEY_REMOTE_ROAST_ETAG, null)
+        set(value) = prefs.edit().putString(KEY_REMOTE_ROAST_ETAG, value).apply()
+
     companion object {
         private const val PREFS_NAME = "doomscroll_prefs"
         private const val KEY_COUNTER_HIDDEN_UNTIL = "counter_hidden_until"
@@ -54,5 +78,11 @@ class AppPreferences @Inject constructor(
         private const val KEY_REMOTE_RULES_URL = "remote_rules_url"
         private const val KEY_REMOTE_RULES_ETAG = "remote_rules_etag"
         private const val KEY_REMOTE_RULES_LAST_SYNC_MS = "remote_rules_last_sync_ms"
+        private const val KEY_MEME_LANG_LOCK = "br_meme_lang_lock_v1"
+        private const val KEY_MEME_LANG_MANUAL = "br_meme_lang_manual_v1"
+        private const val KEY_MEME_LANG_VOTES = "br_meme_lang_votes_v1"
+        private const val KEY_ROAST_SHOWN_COUNT = "br_gif_milestone_shown_count_v1"
+        private const val KEY_REMOTE_ROAST_URL = "remote_roast_catalog_url"
+        private const val KEY_REMOTE_ROAST_ETAG = "remote_roast_catalog_etag"
     }
 }

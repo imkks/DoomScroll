@@ -9,6 +9,7 @@ import androidx.work.Configuration
 import com.evertrail.doomscroll.core.worker.PermissionHealthWorker
 import com.evertrail.doomscroll.core.worker.ReelsEventsPruneWorker
 import com.evertrail.doomscroll.core.worker.RemoteDetectorConfigSyncWorker
+import com.evertrail.doomscroll.core.worker.RoastMemeSyncWorker
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 
@@ -29,6 +30,7 @@ class DoomScrollApplication : Application(), Configuration.Provider {
         PermissionHealthWorker.schedule(this)
         ReelsEventsPruneWorker.schedule(this)
         RemoteDetectorConfigSyncWorker.schedule(this)
+        RoastMemeSyncWorker.schedule(this)
     }
 
     private fun createNotificationChannels() {

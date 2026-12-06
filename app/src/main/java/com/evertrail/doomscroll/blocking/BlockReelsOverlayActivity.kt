@@ -53,6 +53,8 @@ import com.evertrail.doomscroll.core.config.BlockingDefaults
 import com.evertrail.doomscroll.counter.AccessibilityAction
 import com.evertrail.doomscroll.counter.AccessibilityActionBus
 import com.evertrail.doomscroll.detector.TargetApps
+import com.evertrail.doomscroll.meme.RoastMemePick
+import com.evertrail.doomscroll.meme.RoastMemeSelector
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -75,6 +77,9 @@ class BlockReelsOverlayActivity : ComponentActivity() {
 
     @Inject
     lateinit var accessibilityActionBus: AccessibilityActionBus
+
+    @Inject
+    lateinit var roastMemeSelector: RoastMemeSelector
 
     private lateinit var nfcGateReader: NfcGateReader
 
@@ -119,6 +124,7 @@ class BlockReelsOverlayActivity : ComponentActivity() {
                     nfcState = nfcHardwareState.value,
                     pendingGateAction = pendingGateAction.value,
                     blockEngine = blockEngine,
+                    roastMemeSelector = roastMemeSelector,
                     onLeaveApp = ::leaveTargetApp,
                     onRequestGate = { action -> pendingGateAction.value = action },
                     onCancelGate = { pendingGateAction.value = null },
@@ -218,6 +224,7 @@ private fun BlockOverlayContent(
     nfcState: NfcHardwareState,
     pendingGateAction: PendingGateAction?,
     blockEngine: BlockEngine,
+    roastMemeSelector: RoastMemeSelector,
     onLeaveApp: () -> Unit,
     onRequestGate: (PendingGateAction) -> Unit,
     onCancelGate: () -> Unit,
@@ -225,12 +232,19 @@ private fun BlockOverlayContent(
 ) {
     var uiState by remember { mutableStateOf(BlockUiState()) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var roastPick by remember { mutableStateOf<RoastMemePick?>(null) }
 
     LaunchedEffect(sourceAppId, decision) {
+        val initialNow = System.currentTimeMillis()
+        val initialState = blockEngine.currentUiState(initialNow)
+        nowMs = initialNow
+        uiState = initialState
+        roastPick = roastMemeSelector.consumeNext(initialState.totalReelsToday)
+
         while (true) {
+            delay(1_000L)
             nowMs = System.currentTimeMillis()
             uiState = blockEngine.currentUiState(nowMs)
-            delay(1_000L)
         }
     }
 
@@ -274,6 +288,13 @@ private fun BlockOverlayContent(
                         text = "$appName blocked • Today: ${uiState.totalReelsToday} reels",
                         style = MaterialTheme.typography.bodyMedium
                     )
+                    roastPick?.let { pick ->
+                        Text(
+                            text = "\"${pick.formattedCaption}\"",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     if (remainingSec > 0L) {
                         Text(
                             text = "Unlocks in %02d:%02d".format(mins, secs),

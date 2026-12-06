@@ -32,6 +32,7 @@ import com.evertrail.doomscroll.engagement.ReelRecallOverlayActivity
 import com.evertrail.doomscroll.lock.D1LockController
 import com.evertrail.doomscroll.lock.D1LockDecision
 import com.evertrail.doomscroll.lock.D1LockOverlayLauncher
+import com.evertrail.doomscroll.meme.MemeLanguageVoter
 import com.evertrail.doomscroll.widget.WidgetUpdater
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
@@ -87,6 +88,9 @@ class ReelsAccessibilityService : AccessibilityService() {
     @Inject
     lateinit var detectorRulesStore: DetectorRulesStore
 
+    @Inject
+    lateinit var memeLanguageVoter: MemeLanguageVoter
+
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -97,6 +101,7 @@ class ReelsAccessibilityService : AccessibilityService() {
     private var actionBusJob: Job? = null
     private var screenReceiver: BroadcastReceiver? = null
     private var lastTargetPackage: String? = null
+    private var lastVotedVideoId: String? = null
 
     @Volatile
     private var isScreenInteractive: Boolean = true
@@ -244,6 +249,10 @@ class ReelsAccessibilityService : AccessibilityService() {
 
         val videoId = detection.videoIdentifier
         if (detection.isDetected && !videoId.isNullOrBlank()) {
+            if (videoId != lastVotedVideoId) {
+                lastVotedVideoId = videoId
+                memeLanguageVoter.recordCaption(detection.caption)
+            }
             // Check D1 schedule lock BEFORE quota blocking (matches BrainPal precedence)
             val d1Decision = d1LockController.checkLock()
             if (d1Decision is D1LockDecision.Locked) {
