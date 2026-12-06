@@ -21,6 +21,9 @@ import com.evertrail.doomscroll.counter.ScrollLiveState
 import com.evertrail.doomscroll.counter.fallback.FallbackReelsCounterService
 import com.evertrail.doomscroll.counter.fallback.FallbackTierController
 import com.evertrail.doomscroll.detector.TargetApps
+import com.evertrail.doomscroll.engagement.SealedGuessManager
+import com.evertrail.doomscroll.engagement.StatsCalculator
+import com.evertrail.doomscroll.engagement.WeeklyStats
 import com.evertrail.doomscroll.lock.D1LockAlarmScheduler
 import com.evertrail.doomscroll.lock.D1LockController
 import com.evertrail.doomscroll.lock.D1LockOverlayLauncher
@@ -46,6 +49,8 @@ class MainViewModel @Inject constructor(
     private val blockEngine: BlockEngine,
     private val d1LockController: D1LockController,
     private val d1LockAlarmScheduler: D1LockAlarmScheduler,
+    private val statsCalculator: StatsCalculator,
+    private val sealedGuessManager: SealedGuessManager,
     val d1LockOverlayLauncher: D1LockOverlayLauncher,
     val blockOverlayLauncher: BlockOverlayLauncher,
     val floatingBubbleController: FloatingBubbleController,
@@ -85,6 +90,15 @@ class MainViewModel @Inject constructor(
     ) { _, _ ->
         blockEngine.currentUiState()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BlockUiState())
+
+    val weeklyStats: StateFlow<WeeklyStats?> = reelsRepository.observeTotalCountForDate()
+        .combine(blockingRepository.observeConfig()) { _, _ ->
+            statsCalculator.computeWeeklyStats()
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val todayGuess = sealedGuessManager.observeTodayGuess()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun refreshPermissions() {
         _permissions.value = permissionChecker.snapshot()

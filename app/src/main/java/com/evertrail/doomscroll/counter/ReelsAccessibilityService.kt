@@ -25,6 +25,7 @@ import com.evertrail.doomscroll.detector.SnapchatSpotlightDetector
 import com.evertrail.doomscroll.detector.TargetApps
 import com.evertrail.doomscroll.detector.TikTokDetector
 import com.evertrail.doomscroll.detector.YouTubeShortsDetector
+import com.evertrail.doomscroll.engagement.PaceNudgeEvaluator
 import com.evertrail.doomscroll.lock.D1LockController
 import com.evertrail.doomscroll.lock.D1LockDecision
 import com.evertrail.doomscroll.lock.D1LockOverlayLauncher
@@ -77,6 +78,9 @@ class ReelsAccessibilityService : AccessibilityService() {
     @Inject
     lateinit var fallbackTierController: FallbackTierController
 
+    @Inject
+    lateinit var paceNudgeEvaluator: PaceNudgeEvaluator
+
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -123,6 +127,9 @@ class ReelsAccessibilityService : AccessibilityService() {
                     }
                 }
             }
+        }
+        reelsScrollManager.onSessionEnded = { summary ->
+            paceNudgeEvaluator.evaluateAndNotify(summary)
         }
         widgetUpdater.refreshAsync()
         startDetectionLoop()

@@ -25,6 +25,7 @@ import com.evertrail.doomscroll.blocking.BlockOverlayLauncher
 import com.evertrail.doomscroll.bubble.FloatingBubbleController
 import com.evertrail.doomscroll.counter.ReelsAccessibilityService
 import com.evertrail.doomscroll.counter.ReelsScrollManager
+import com.evertrail.doomscroll.engagement.PaceNudgeEvaluator
 import com.evertrail.doomscroll.lock.D1LockController
 import com.evertrail.doomscroll.lock.D1LockDecision
 import com.evertrail.doomscroll.lock.D1LockOverlayLauncher
@@ -74,6 +75,9 @@ class FallbackReelsCounterService : Service() {
 
     @Inject
     lateinit var widgetUpdater: WidgetUpdater
+
+    @Inject
+    lateinit var paceNudgeEvaluator: PaceNudgeEvaluator
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var audioManager: AudioManager? = null
@@ -177,6 +181,10 @@ class FallbackReelsCounterService : Service() {
                     )
                 }
             }
+        }
+
+        reelsScrollManager.onSessionEnded = { summary ->
+            paceNudgeEvaluator.evaluateAndNotify(summary)
         }
 
         startPollingLoop()

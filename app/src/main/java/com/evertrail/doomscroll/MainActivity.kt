@@ -39,6 +39,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.evertrail.doomscroll.blocking.BlockDecision
 import com.evertrail.doomscroll.detector.TargetApps
+import com.evertrail.doomscroll.engagement.ReelRecallOverlayActivity
+import com.evertrail.doomscroll.engagement.SealedGuessActivity
 import com.evertrail.doomscroll.lock.D1LockController
 import com.evertrail.doomscroll.ui.MainViewModel
 import dagger.hilt.android.AndroidEntryPoint
@@ -73,6 +75,8 @@ private fun FunctionalShellScreen(
     val fallbackRunning by viewModel.fallbackRunning.collectAsStateWithLifecycle()
     val fallbackEnabled by viewModel.fallbackEnabled.collectAsStateWithLifecycle()
     val lockSchedules by viewModel.lockSchedules.collectAsStateWithLifecycle()
+    val weeklyStats by viewModel.weeklyStats.collectAsStateWithLifecycle()
+    val todayGuess by viewModel.todayGuess.collectAsStateWithLifecycle()
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -100,7 +104,7 @@ private fun FunctionalShellScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "DoomScroll — Functional Shell (Phase 6)",
+                text = "DoomScroll — Functional Shell (Complete)",
                 style = MaterialTheme.typography.titleLarge
             )
 
@@ -322,6 +326,51 @@ private fun FunctionalShellScreen(
                         OutlinedButton(onClick = { viewModel.fallbackTierController.stopFallback(context) }) {
                             Text("Stop Fallback")
                         }
+                    }
+                }
+            }
+
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Stats, Streak & Engagement", style = MaterialTheme.typography.titleMedium)
+                    val stats = weeklyStats
+                    if (stats != null) {
+                        val peak = stats.todayPeakHour?.let { "%02d:00".format(it) } ?: "-"
+                        Text(
+                            "Rot Score: ${stats.todayRotScore}/100 • Streak: ${stats.limitStreakDays}d",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            "7d Total: ${stats.totalReels7d} reels (avg ${stats.averageReelsPerDay}/day) • Peak Hour: $peak",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    val guessInfo = todayGuess?.let { "Today's Guess: ${it.guessedCount} reels" }
+                        ?: "No guess sealed today"
+                    Text(guessInfo, style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                context.startActivity(
+                                    SealedGuessActivity.createIntent(context, SealedGuessActivity.MODE_SEAL)
+                                )
+                            }
+                        ) { Text("Seal Guess") }
+                        OutlinedButton(
+                            onClick = {
+                                context.startActivity(
+                                    SealedGuessActivity.createIntent(context, SealedGuessActivity.MODE_REVEAL)
+                                )
+                            }
+                        ) { Text("Reveal") }
+                        OutlinedButton(
+                            onClick = {
+                                context.startActivity(ReelRecallOverlayActivity.createIntent(context))
+                            }
+                        ) { Text("Reel Recall") }
                     }
                 }
             }
