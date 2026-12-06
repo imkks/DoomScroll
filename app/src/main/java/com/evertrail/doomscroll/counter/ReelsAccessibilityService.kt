@@ -7,13 +7,16 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Rect
 import android.media.AudioManager
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.Toast
 import androidx.core.content.ContextCompat
@@ -126,6 +129,8 @@ class ReelsAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         _isConnected.value = true
+        floatingBubbleController.accessibilityWindowManager =
+            getSystemService(Context.WINDOW_SERVICE) as? WindowManager
         fallbackTierController.stopFallback(this)
 
         val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -182,7 +187,7 @@ class ReelsAccessibilityService : AccessibilityService() {
         // If a lock screen is visible and YouTube tries to play in a floating PiP mini-window,
         // immediately re-silence audio focus so PiP cannot play over the lock screen.
         if ((BlockReelsOverlayActivity.isOverlayVisible || D1LockOverlayActivity.isOverlayVisible) &&
-            pkg == TargetApps.YOUTUBE
+            pkg in TargetApps.YOUTUBE_PACKAGES
         ) {
             mediaSilencer.silenceAndHoldFocus(this)
             return
@@ -211,6 +216,7 @@ class ReelsAccessibilityService : AccessibilityService() {
     override fun onUnbind(intent: Intent?): Boolean {
         Log.w(TAG, "ReelsAccessibilityService unbound")
         _isConnected.value = false
+        floatingBubbleController.accessibilityWindowManager = null
         detectionLoopJob?.cancel()
         actionBusJob?.cancel()
         fallbackTierController.syncTierState(this, accessibilityConnected = false)
@@ -219,6 +225,7 @@ class ReelsAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         _isConnected.value = false
+        floatingBubbleController.accessibilityWindowManager = null
         reelsScrollManager.onReelCounted = null
         floatingBubbleController.hide(this)
         unregisterScreenReceiver()
@@ -254,10 +261,12 @@ class ReelsAccessibilityService : AccessibilityService() {
         val detection = when {
             pkg == TargetApps.INSTAGRAM || pkg == TargetApps.INSTAGRAM_LITE ->
                 instagramDetector.detect(root, pkg, screenWidthPx)
-            pkg == TargetApps.YOUTUBE -> youtubeDetector.detect(root, pkg, screenWidthPx)
+            pkg in TargetApps.YOUTUBE_PACKAGES ->
+                youtubeDetector.detect(root, pkg, screenWidthPx)
             pkg == TargetApps.TIKTOK_MUSICAL || pkg == TargetApps.TIKTOK_TRILL ->
                 tiktokDetector.detect(root, pkg, screenWidthPx)
-            pkg == TargetApps.SNAPCHAT -> snapchatDetector.detect(root, pkg, screenWidthPx)
+            pkg == TargetApps.SNAPCHAT || pkg == TargetApps.SNAPCHAT_ALT ->
+                snapchatDetector.detect(root, pkg, screenWidthPx)
             pkg == TargetApps.FACEBOOK || pkg == TargetApps.FACEBOOK_LITE ->
                 facebookDetector.detect(root, pkg, screenWidthPx)
             pkg in TargetApps.BROWSER_PACKAGES ->
@@ -311,27 +320,74 @@ class ReelsAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Prevents YouTube Picture-in-Picture (PiP) and browser background audio from continuing
-     * on top of the lock overlay:
-     * 1. Synchronously grabs exclusive transient AudioFocus + dispatches MEDIA_PAUSE.
-     * 2. For YouTube, exits the Shorts player via GLOBAL_ACTION_BACK and waits briefly so
-     *    YouTube pauses and leaves Shorts BEFORE our overlay Activity triggers onUserLeaveHint().
+     * Ported from Regain Focus (FocusAccessibilityService):
+     * - For YouTube & native video apps: silences audio focus, closes YouTube mini-player if visible,
+     *   then executes BACK (140ms) -> BACK (120ms) -> HOME (120ms) BEFORE launching the lock Activity
+     *   so YouTube is already paused and off-screen before onUserLeaveHint() can trigger PiP.
+     * - For web browsers: silences HTML5 media and performs 4-stage covered website exit (BACK +
+     *   clear browser URL bar via ACTION_SET_TEXT + 4-stage poll -> HOME fallback) so the browser tab
+     *   actually leaves the blocked Shorts/Reels page.
      */
     private suspend fun prepareForBlockingLaunch(sourcePackage: String) {
         mediaSilencer.silenceAndHoldFocus(this)
-        if (sourcePackage == TargetApps.YOUTUBE) {
-            performGlobalAction(GLOBAL_ACTION_BACK)
-            delay(YOUTUBE_PIP_SETTLE_MS)
-            if (isFloatingPipWindowVisible(TargetApps.YOUTUBE)) {
-                mediaSilencer.silenceAndHoldFocus(this)
-                performGlobalAction(GLOBAL_ACTION_HOME)
+
+        if (sourcePackage in TargetApps.BROWSER_PACKAGES) {
+            performCoveredWebsiteExit(sourcePackage)
+            return
+        }
+
+        if (sourcePackage in TargetApps.YOUTUBE_PACKAGES) {
+            closeYouTubeMiniPlayerIfVisible()
+        }
+
+        performGlobalAction(GLOBAL_ACTION_BACK)
+        delay(140L)
+        performGlobalAction(GLOBAL_ACTION_BACK)
+        delay(120L)
+        performGlobalAction(GLOBAL_ACTION_HOME)
+        delay(120L)
+
+        if (sourcePackage in TargetApps.YOUTUBE_PACKAGES && isFloatingPipWindowVisible(sourcePackage)) {
+            mediaSilencer.silenceAndHoldFocus(this)
+            performGlobalAction(GLOBAL_ACTION_HOME)
+        }
+    }
+
+    private fun closeYouTubeMiniPlayerIfVisible() {
+        runCatching {
+            val root = rootInActiveWindow ?: return
+            val closeBtn = YOUTUBE_MINI_PLAYER_CLOSE_IDS.firstNotNullOfOrNull { id ->
+                root.findAccessibilityNodeInfosByViewId(id).orEmpty().firstOrNull()
+            }
+            closeBtn?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        }
+    }
+
+    private suspend fun performCoveredWebsiteExit(browserPackage: String) {
+        performGlobalAction(GLOBAL_ACTION_BACK)
+        runCatching {
+            val bar = browserDetector.findUrlBarNode(rootInActiveWindow, browserPackage)
+            if (bar != null) {
+                bar.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                val args = Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
+                }
+                bar.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
             }
         }
+        val screenWidthPx = resources.displayMetrics.widthPixels
+        for (waitMs in COVERED_EXIT_STAGE_DELAYS_MS) {
+            delay(waitMs)
+            val root = rootInActiveWindow ?: continue
+            val stillShortForm = browserDetector.detect(root, browserPackage, screenWidthPx).isDetected
+            if (!stillShortForm) return
+        }
+        performGlobalAction(GLOBAL_ACTION_HOME)
+        delay(120L)
     }
 
     private fun isFloatingPipWindowVisible(targetPackage: String): Boolean {
         val dm = resources.displayMetrics
-        val screenArea = (dm.widthPixels.toLong() * dm.heightPixels.toLong()).coerceAtLeast(1L)
         val rect = Rect()
         return runCatching {
             windows.orEmpty().any { window ->
@@ -339,8 +395,11 @@ class ReelsAccessibilityService : AccessibilityService() {
                 val rootPkg = window.root?.packageName?.toString()
                 if (rootPkg != targetPackage) return@any false
                 window.getBoundsInScreen(rect)
-                val area = rect.width().toLong().coerceAtLeast(0L) * rect.height().toLong().coerceAtLeast(0L)
-                area in 1L until (screenArea * 45L / 100L)
+                val w = rect.width()
+                val h = rect.height()
+                w > 0 && h > 0 &&
+                    w < dm.widthPixels * FLOATING_WINDOW_THRESHOLD &&
+                    h < dm.heightPixels * FLOATING_WINDOW_THRESHOLD
             }
         }.getOrDefault(false)
     }
@@ -423,10 +482,15 @@ class ReelsAccessibilityService : AccessibilityService() {
     companion object {
         private const val TAG = "ReelsA11yService"
         private const val DETECTION_THROTTLE_MS = 180L
-        private const val YOUTUBE_PIP_SETTLE_MS = 140L
+        private const val FLOATING_WINDOW_THRESHOLD = 0.85f
         private const val WATCHDOG_WINDOW_MS = 600_000L
         private const val MAX_RESTARTS_PER_WINDOW = 5
         private const val RESTART_BACKOFF_MS = 1_000L
+        private val COVERED_EXIT_STAGE_DELAYS_MS = longArrayOf(180L, 220L, 260L, 300L)
+        private val YOUTUBE_MINI_PLAYER_CLOSE_IDS = listOf(
+            "com.google.android.youtube:id/floaty_close_button",
+            "com.google.android.youtube:id/modern_miniplayer_close"
+        )
 
         private val _isConnected = MutableStateFlow(false)
         val isConnected: StateFlow<Boolean> = _isConnected.asStateFlow()

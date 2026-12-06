@@ -219,7 +219,7 @@ class BlockReelsOverlayActivity : ComponentActivity() {
     private fun leaveTargetApp() {
         mediaSilencer.silenceAndHoldFocus(this)
         val src = sourceAppIdState.value
-        if (src == TargetApps.YOUTUBE || src in TargetApps.BROWSER_PACKAGES) {
+        if (src in TargetApps.YOUTUBE_PACKAGES || src in TargetApps.BROWSER_PACKAGES) {
             accessibilityActionBus.emit(AccessibilityAction.EXIT_TO_HOME)
         } else {
             accessibilityActionBus.emit(AccessibilityAction.PERFORM_BACK)

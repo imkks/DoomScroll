@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import android.util.Log
+import android.view.WindowManager
 import androidx.core.content.ContextCompat
 import com.evertrail.doomscroll.core.config.BlockingDefaults
 import com.evertrail.doomscroll.core.data.prefs.AppPreferences
@@ -12,15 +13,21 @@ import javax.inject.Singleton
 
 /**
  * Coordinates showing/hiding the floating reel counter bubble when inside supported apps.
+ * Uses AccessibilityService's WindowManager (TYPE_ACCESSIBILITY_OVERLAY) when connected —
+ * higher Z-order above PiP and works even without SYSTEM_ALERT_WINDOW — falling back to
+ * TYPE_APPLICATION_OVERLAY otherwise.
  */
 @Singleton
 class FloatingBubbleController @Inject constructor(
     private val appPreferences: AppPreferences
 ) {
+    @Volatile
+    var accessibilityWindowManager: WindowManager? = null
+
     fun canShowNow(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
         if (!appPreferences.floatingBubbleEnabled) return false
         if (nowMs < appPreferences.counterHiddenUntilMs) return false
-        return Settings.canDrawOverlays(context)
+        return accessibilityWindowManager != null || Settings.canDrawOverlays(context)
     }
 
     fun showIfEligible(

@@ -6,6 +6,12 @@ import com.evertrail.doomscroll.core.config.DetectorRules
 import java.util.ArrayDeque
 import java.util.Locale
 
+data class BrowserUrlConfig(
+    val packageName: String,
+    val urlBarViewIds: List<String>,
+    val editGuardViewId: String? = null
+)
+
 data class WebReelMatch(
     val logicalAppId: String,
     val prefix: String,
@@ -13,13 +19,12 @@ data class WebReelMatch(
 )
 
 /**
- * Detects short-form video scrolling inside mobile web browsers (Chrome, Brave, Edge,
- * Samsung Internet, Firefox, Opera, Vivaldi, DuckDuckGo, Kiwi) by reading the browser
- * address bar URL and visible WebView captions.
+ * Detects short-form video scrolling inside 14 Android browsers (Chrome, Brave, Edge,
+ * Samsung Internet, Firefox [Compose ADDRESSBAR_URL_BOX + legacy], Opera, Vivaldi,
+ * DuckDuckGo, Kiwi, Zoho Ulaa).
  *
- * Strictly matches short-form video URLs (Instagram Reels, YouTube Shorts, TikTok,
- * Facebook Reels, Snapchat Spotlight) so regular web browsing and standard YouTube
- * long-form videos are never falsely counted or blocked.
+ * Incorporates Focus/Regain's per-browser edit-guard (skips detection while user is typing
+ * in the URL bar) and supports covered website exit (clearing the URL bar on block).
  */
 class BrowserReelsDetector(
     private val rulesProvider: () -> DetectorRules = { DetectorRules.DEFAULT }
@@ -32,7 +37,13 @@ class BrowserReelsDetector(
     ): DetectionData {
         if (root == null) return DetectionData.NOT_DETECTED
         val rules = rulesProvider()
-        val rawUrl = extractBrowserUrl(root, rules.browser.urlBarIds) ?: return DetectionData.NOT_DETECTED
+
+        if (isUserEditingUrlBar(root, packageName)) {
+            return DetectionData.NOT_DETECTED
+        }
+
+        val rawUrl = extractBrowserUrl(root, packageName, rules.browser.urlBarIds)
+            ?: return DetectionData.NOT_DETECTED
 
         val match = matchShortFormUrl(rawUrl, rules.browser.extraShortFormPatterns)
             ?: return DetectionData.NOT_DETECTED
@@ -54,17 +65,51 @@ class BrowserReelsDetector(
         )
     }
 
-    private fun extractBrowserUrl(root: AccessibilityNodeInfo, urlBarIds: List<String>): String? {
-        for (viewId in urlBarIds) {
-            val nodes = root.findAccessibilityNodeInfosByViewId(viewId).orEmpty()
-            val text = nodes.firstNotNullOfOrNull { node ->
-                node.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }
-                    ?: node.contentDescription?.toString()?.trim()?.takeIf { it.contains('.') }
-            }
-            if (text != null) return text
+    fun findUrlBarNode(
+        root: AccessibilityNodeInfo?,
+        packageName: String,
+        extraUrlBarIds: List<String> = rulesProvider().browser.urlBarIds
+    ): AccessibilityNodeInfo? {
+        if (root == null) return null
+        val candidateIds = buildList {
+            BROWSER_CONFIGS[packageName]?.urlBarViewIds?.let { addAll(it) }
+            addAll(extraUrlBarIds)
+        }.distinct()
+
+        for (viewId in candidateIds) {
+            val found = root.findAccessibilityNodeInfosByViewId(viewId)
+                .orEmpty()
+                .firstOrNull { it.isVisibleToUser }
+            if (found != null) return found
+        }
+        return null
+    }
+
+    private fun isUserEditingUrlBar(root: AccessibilityNodeInfo, packageName: String): Boolean {
+        val guardId = BROWSER_CONFIGS[packageName]?.editGuardViewId ?: return false
+        return root.findAccessibilityNodeInfosByViewId(guardId)
+            .orEmpty()
+            .any { it.isVisibleToUser }
+    }
+
+    private fun extractBrowserUrl(
+        root: AccessibilityNodeInfo,
+        packageName: String,
+        extraUrlBarIds: List<String>
+    ): String? {
+        val urlNode = findUrlBarNode(root, packageName, extraUrlBarIds)
+        if (urlNode != null) {
+            val fromNode = urlNode.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+                ?: urlNode.contentDescription?.toString()
+                    ?.trim()
+                    ?.split(" ")
+                    ?.firstOrNull()
+                    ?.trimEnd('.')
+                    ?.takeIf { it.contains('.') }
+            if (fromNode != null) return fromNode
         }
 
-        // Fallback: scan top-bar address nodes (y < 280px) that contain a known short-form domain
+        // Fallback: scan top-bar nodes (y <= 320px) for Compose Firefox testTag or domain text
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(root)
         val bounds = Rect()
@@ -72,6 +117,12 @@ class BrowserReelsDetector(
         while (queue.isNotEmpty() && visited < MAX_URL_SCAN_NODES) {
             val node = queue.poll() ?: continue
             visited++
+            val resName = node.viewIdResourceName
+            if (resName == FIREFOX_COMPOSE_URL_TAG) {
+                val text = node.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: node.contentDescription?.toString()?.trim()?.split(" ")?.firstOrNull()
+                if (!text.isNullOrEmpty()) return text
+            }
             node.getBoundsInScreen(bounds)
             if (bounds.top in 0..320) {
                 val candidate = node.text?.toString()?.trim()
@@ -98,7 +149,6 @@ class BrowserReelsDetector(
             visited++
             if (node.isVisibleToUser) {
                 node.getBoundsInScreen(bounds)
-                // Ignore browser toolbar area at top of screen
                 if (bounds.top > 240) {
                     val text = (node.text?.toString() ?: node.contentDescription?.toString())?.trim()
                     if (text != null &&
@@ -130,8 +180,88 @@ class BrowserReelsDetector(
     }
 
     companion object {
-        private const val MAX_URL_SCAN_NODES = 120
+        private const val MAX_URL_SCAN_NODES = 140
         private const val MAX_CAPTION_SCAN_NODES = 350
+        private const val FIREFOX_COMPOSE_URL_TAG = "ADDRESSBAR_URL_BOX"
+
+        val BROWSER_CONFIGS: Map<String, BrowserUrlConfig> = listOf(
+            BrowserUrlConfig(
+                packageName = TargetApps.CHROME,
+                urlBarViewIds = listOf("com.android.chrome:id/url_bar"),
+                editGuardViewId = "com.android.chrome:id/url_action_container"
+            ),
+            BrowserUrlConfig(
+                packageName = TargetApps.CHROME_BETA,
+                urlBarViewIds = listOf("com.chrome.beta:id/url_bar"),
+                editGuardViewId = "com.chrome.beta:id/url_action_container"
+            ),
+            BrowserUrlConfig(
+                packageName = TargetApps.CHROME_DEV,
+                urlBarViewIds = listOf("com.chrome.dev:id/url_bar"),
+                editGuardViewId = "com.chrome.dev:id/url_action_container"
+            ),
+            BrowserUrlConfig(
+                packageName = TargetApps.BRAVE,
+                urlBarViewIds = listOf("com.brave.browser:id/url_bar"),
+                editGuardViewId = "com.brave.browser:id/url_action_container"
+            ),
+            BrowserUrlConfig(
+                packageName = TargetApps.EDGE,
+                urlBarViewIds = listOf("com.microsoft.emmx:id/url_bar"),
+                editGuardViewId = "com.microsoft.emmx:id/url_action_container"
+            ),
+            BrowserUrlConfig(
+                packageName = TargetApps.OPERA,
+                urlBarViewIds = listOf("com.opera.browser:id/url_field"),
+                editGuardViewId = "com.opera.browser:id/right_state_button"
+            ),
+            BrowserUrlConfig(
+                packageName = TargetApps.OPERA_MINI,
+                urlBarViewIds = listOf("com.opera.mini.native:id/url_field"),
+                editGuardViewId = "com.opera.mini.native:id/right_state_button"
+            ),
+            BrowserUrlConfig(
+                packageName = TargetApps.DUCKDUCKGO,
+                urlBarViewIds = listOf("com.duckduckgo.mobile.android:id/omniboxTextInput"),
+                editGuardViewId = "com.duckduckgo.mobile.android:id/clearTextButton"
+            ),
+            BrowserUrlConfig(
+                packageName = TargetApps.FIREFOX,
+                urlBarViewIds = listOf(
+                    FIREFOX_COMPOSE_URL_TAG,
+                    "org.mozilla.firefox:id/mozac_browser_toolbar_url_view"
+                ),
+                editGuardViewId = null
+            ),
+            BrowserUrlConfig(
+                packageName = TargetApps.FIREFOX_FENIX,
+                urlBarViewIds = listOf(
+                    FIREFOX_COMPOSE_URL_TAG,
+                    "org.mozilla.fenix:id/mozac_browser_toolbar_url_view"
+                ),
+                editGuardViewId = null
+            ),
+            BrowserUrlConfig(
+                packageName = TargetApps.SAMSUNG_BROWSER,
+                urlBarViewIds = listOf("com.sec.android.app.sbrowser:id/location_bar_edit_text"),
+                editGuardViewId = null
+            ),
+            BrowserUrlConfig(
+                packageName = TargetApps.VIVALDI,
+                urlBarViewIds = listOf("com.vivaldi.browser:id/url_bar"),
+                editGuardViewId = "com.vivaldi.browser:id/url_action_container"
+            ),
+            BrowserUrlConfig(
+                packageName = TargetApps.KIWI,
+                urlBarViewIds = listOf("com.kiwibrowser.browser:id/url_bar"),
+                editGuardViewId = "com.kiwibrowser.browser:id/url_action_container"
+            ),
+            BrowserUrlConfig(
+                packageName = TargetApps.ZOHO_ULAA,
+                urlBarViewIds = listOf("com.zoho.primeum.stable:id/url_bar"),
+                editGuardViewId = null
+            )
+        ).associateBy { it.packageName }
 
         private val GENERIC_WEB_CHROME = setOf(
             "instagram", "youtube", "tiktok", "facebook", "snapchat",
@@ -151,9 +281,6 @@ class BrowserReelsDetector(
                 lower.contains("snapchat.com")
         }
 
-        /**
-         * Pure URL classifier for mobile web short-form video feeds.
-         */
         fun matchShortFormUrl(
             rawUrl: String,
             extraPatterns: List<String> = emptyList()

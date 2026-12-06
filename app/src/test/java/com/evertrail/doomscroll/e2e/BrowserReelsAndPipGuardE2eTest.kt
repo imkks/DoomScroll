@@ -103,6 +103,14 @@ class BrowserReelsAndPipGuardE2eTest {
             extraPatterns = listOf("mojapp.in/feed")
         )
         assertThat(custom).isNotNull()
+
+        // Verify per-browser edit-guards, Firefox Compose tag, and YouTube variant packages
+        assertThat(BrowserReelsDetector.BROWSER_CONFIGS[TargetApps.CHROME]?.editGuardViewId)
+            .isEqualTo("com.android.chrome:id/url_action_container")
+        assertThat(BrowserReelsDetector.BROWSER_CONFIGS[TargetApps.FIREFOX]?.urlBarViewIds)
+            .contains("ADDRESSBAR_URL_BOX")
+        assertThat(TargetApps.YOUTUBE_PACKAGES).contains("app.revanced.android.youtube")
+        assertThat(TargetApps.BROWSER_PACKAGES).contains(TargetApps.ZOHO_ULAA)
     }
 
     @Test

@@ -29,9 +29,18 @@
 
     <queries>
         <package android:name="com.google.android.youtube" />
+        <package android:name="app.revanced.android.youtube" />
+        <package android:name="app.rvx.android.youtube" />
+        <package android:name="com.gold.android.youtube" />
+        <package android:name="app.rex.android.youtube" />
+        <package android:name="com.rvx.android.youtube" />
+        <package android:name="com.rve.android.youtube" />
+        <package android:name="com.gbox.com.google.android.youtube" />
+        <package android:name="com.ktd.android.youtube" />
         <package android:name="com.instagram.android" />
         <package android:name="com.instagram.lite" />
         <package android:name="com.snapchat.android" />
+        <package android:name="com.snap.android" />
         <package android:name="com.facebook.katana" />
         <package android:name="com.facebook.lite" />
         <package android:name="com.zhiliaoapp.musically" />
@@ -49,6 +58,7 @@
         <package android:name="com.vivaldi.browser" />
         <package android:name="com.duckduckgo.mobile.android" />
         <package android:name="com.kiwibrowser.browser" />
+        <package android:name="com.zoho.primeum.stable" />
     </queries>
 
     <application

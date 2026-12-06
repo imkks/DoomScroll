@@ -56,11 +56,13 @@ data class BrowserRules(
                 "com.sec.android.app.sbrowser:id/location_bar_edit_text",
                 "org.mozilla.firefox:id/mozac_browser_toolbar_url_view",
                 "org.mozilla.fenix:id/mozac_browser_toolbar_url_view",
+                "ADDRESSBAR_URL_BOX",
                 "com.opera.browser:id/url_field",
                 "com.opera.mini.native:id/url_field",
                 "com.vivaldi.browser:id/url_bar",
                 "com.duckduckgo.mobile.android:id/omniboxTextInput",
-                "com.kiwibrowser.browser:id/url_bar"
+                "com.kiwibrowser.browser:id/url_bar",
+                "com.zoho.primeum.stable:id/url_bar"
             )
         )
     }

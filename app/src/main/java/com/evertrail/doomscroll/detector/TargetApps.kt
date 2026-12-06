@@ -1,17 +1,31 @@
 package com.evertrail.doomscroll.detector
 
 /**
- * Supported native short-form video apps and mobile web browsers (for web Reels/Shorts/TikTok).
+ * Supported native short-form video apps (including YouTube ReVanced/RVX variants)
+ * and mobile web browsers (for web Reels/Shorts/TikTok).
  */
 object TargetApps {
     const val YOUTUBE = "com.google.android.youtube"
     const val INSTAGRAM = "com.instagram.android"
     const val INSTAGRAM_LITE = "com.instagram.lite"
     const val SNAPCHAT = "com.snapchat.android"
+    const val SNAPCHAT_ALT = "com.snap.android"
     const val FACEBOOK = "com.facebook.katana"
     const val FACEBOOK_LITE = "com.facebook.lite"
     const val TIKTOK_MUSICAL = "com.zhiliaoapp.musically"
     const val TIKTOK_TRILL = "com.ss.android.ugc.trill"
+
+    val YOUTUBE_PACKAGES: Set<String> = setOf(
+        YOUTUBE,
+        "app.revanced.android.youtube",
+        "app.rvx.android.youtube",
+        "com.gold.android.youtube",
+        "app.rex.android.youtube",
+        "com.rvx.android.youtube",
+        "com.rve.android.youtube",
+        "com.gbox.com.google.android.youtube",
+        "com.ktd.android.youtube"
+    )
 
     const val CHROME = "com.android.chrome"
     const val CHROME_BETA = "com.chrome.beta"
@@ -26,12 +40,13 @@ object TargetApps {
     const val VIVALDI = "com.vivaldi.browser"
     const val DUCKDUCKGO = "com.duckduckgo.mobile.android"
     const val KIWI = "com.kiwibrowser.browser"
+    const val ZOHO_ULAA = "com.zoho.primeum.stable"
 
-    val ALL_PACKAGES: Set<String> = setOf(
-        YOUTUBE,
+    val ALL_PACKAGES: Set<String> = YOUTUBE_PACKAGES + setOf(
         INSTAGRAM,
         INSTAGRAM_LITE,
         SNAPCHAT,
+        SNAPCHAT_ALT,
         FACEBOOK,
         FACEBOOK_LITE,
         TIKTOK_MUSICAL,
@@ -51,7 +66,8 @@ object TargetApps {
         OPERA_MINI,
         VIVALDI,
         DUCKDUCKGO,
-        KIWI
+        KIWI,
+        ZOHO_ULAA
     )
 
     val ALL_MONITORED_PACKAGES: Set<String> = ALL_PACKAGES + BROWSER_PACKAGES
@@ -61,21 +77,22 @@ object TargetApps {
         "android"
     )
 
-    fun displayNameFor(packageName: String): String = when (packageName) {
-        YOUTUBE -> "YouTube"
-        INSTAGRAM, INSTAGRAM_LITE -> "Instagram"
-        SNAPCHAT -> "Snapchat"
-        FACEBOOK, FACEBOOK_LITE -> "Facebook"
-        TIKTOK_MUSICAL, TIKTOK_TRILL -> "TikTok"
-        CHROME, CHROME_BETA, CHROME_DEV -> "Chrome"
-        BRAVE -> "Brave"
-        EDGE -> "Edge"
-        SAMSUNG_BROWSER -> "Samsung Internet"
-        FIREFOX, FIREFOX_FENIX -> "Firefox"
-        OPERA, OPERA_MINI -> "Opera"
-        VIVALDI -> "Vivaldi"
-        DUCKDUCKGO -> "DuckDuckGo"
-        KIWI -> "Kiwi"
+    fun displayNameFor(packageName: String): String = when {
+        packageName in YOUTUBE_PACKAGES -> "YouTube"
+        packageName == INSTAGRAM || packageName == INSTAGRAM_LITE -> "Instagram"
+        packageName == SNAPCHAT || packageName == SNAPCHAT_ALT -> "Snapchat"
+        packageName == FACEBOOK || packageName == FACEBOOK_LITE -> "Facebook"
+        packageName == TIKTOK_MUSICAL || packageName == TIKTOK_TRILL -> "TikTok"
+        packageName == CHROME || packageName == CHROME_BETA || packageName == CHROME_DEV -> "Chrome"
+        packageName == BRAVE -> "Brave"
+        packageName == EDGE -> "Edge"
+        packageName == SAMSUNG_BROWSER -> "Samsung Internet"
+        packageName == FIREFOX || packageName == FIREFOX_FENIX -> "Firefox"
+        packageName == OPERA || packageName == OPERA_MINI -> "Opera"
+        packageName == VIVALDI -> "Vivaldi"
+        packageName == DUCKDUCKGO -> "DuckDuckGo"
+        packageName == KIWI -> "Kiwi"
+        packageName == ZOHO_ULAA -> "Ulaa"
         else -> packageName
     }
 }

@@ -117,8 +117,8 @@ class ReelsCounterFloatingService : Service() {
             return START_NOT_STICKY
         }
 
-        if (!Settings.canDrawOverlays(this)) {
-            Log.w(TAG, "Overlay permission missing; stopping bubble service")
+        if (floatingBubbleController.accessibilityWindowManager == null && !Settings.canDrawOverlays(this)) {
+            Log.w(TAG, "Neither Accessibility overlay nor SYSTEM_ALERT_WINDOW available; stopping bubble service")
             stopSelf()
             return START_NOT_STICKY
         }
@@ -223,7 +223,13 @@ class ReelsCounterFloatingService : Service() {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun attachBubbleView(initialCount: Int, initialMood: MascotMood, initialProgress: Float) {
-        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        val a11yWm = floatingBubbleController.accessibilityWindowManager
+        val wm = a11yWm ?: (getSystemService(WINDOW_SERVICE) as WindowManager)
+        val overlayWindowType = if (a11yWm != null) {
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        } else {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        }
         windowManager = wm
 
         val density = resources.displayMetrics.density
@@ -358,7 +364,7 @@ class ReelsCounterFloatingService : Service() {
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            overlayWindowType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
