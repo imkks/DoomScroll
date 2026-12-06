@@ -2,21 +2,19 @@ package com.evertrail.doomscroll.blocking
 
 import android.content.Context
 import android.content.Intent
-import android.media.AudioManager
-import android.os.SystemClock
 import android.util.Log
-import android.view.KeyEvent
 import com.evertrail.doomscroll.bubble.FloatingBubbleController
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Safely launches BlockReelsOverlayActivity with launch-loop debouncing, media pause,
- * and floating bubble hide.
+ * Safely launches BlockReelsOverlayActivity with launch-loop debouncing, exclusive audio focus
+ * silencing (preventing YouTube PiP playback), and floating bubble hide.
  */
 @Singleton
 class BlockOverlayLauncher @Inject constructor(
-    private val floatingBubbleController: FloatingBubbleController
+    private val floatingBubbleController: FloatingBubbleController,
+    private val mediaSilencer: MediaSilencer
 ) {
     fun launch(
         context: Context,
@@ -29,7 +27,7 @@ class BlockOverlayLauncher @Inject constructor(
 
         BlockReelsOverlayActivity.markLaunchAttempt()
         floatingBubbleController.hide(context)
-        pauseBackgroundMedia(context)
+        mediaSilencer.silenceAndHoldFocus(context)
 
         val intent = Intent(context, BlockReelsOverlayActivity::class.java).apply {
             addFlags(
@@ -47,14 +45,6 @@ class BlockOverlayLauncher @Inject constructor(
         }.onFailure { err ->
             Log.e(TAG, "Failed to launch BlockReelsOverlayActivity", err)
         }.getOrDefault(false)
-    }
-
-    private fun pauseBackgroundMedia(context: Context) {
-        val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
-        runCatching {
-            audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE))
-            audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PAUSE))
-        }
     }
 
     companion object {

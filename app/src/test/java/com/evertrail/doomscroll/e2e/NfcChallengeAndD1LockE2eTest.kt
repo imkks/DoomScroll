@@ -61,7 +61,10 @@ class NfcChallengeAndD1LockE2eTest {
             .build()
         d1LockController = D1LockController(db.lockScheduleDao())
         alarmScheduler = D1LockAlarmScheduler(context, db.lockScheduleDao())
-        d1OverlayLauncher = D1LockOverlayLauncher(FloatingBubbleController(AppPreferences(context)))
+        d1OverlayLauncher = D1LockOverlayLauncher(
+            floatingBubbleController = FloatingBubbleController(AppPreferences(context)),
+            mediaSilencer = com.evertrail.doomscroll.blocking.MediaSilencer()
+        )
         blockEngine = BlockEngine(
             blockingRepository = BlockingRepository(db.blockingConfigDao()),
             reelsRepository = ReelsRepository(

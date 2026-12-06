@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Rect
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
@@ -13,14 +14,18 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.evertrail.doomscroll.blocking.BlockEngine
 import com.evertrail.doomscroll.blocking.BlockOverlayLauncher
+import com.evertrail.doomscroll.blocking.BlockReelsOverlayActivity
+import com.evertrail.doomscroll.blocking.MediaSilencer
 import com.evertrail.doomscroll.bubble.FloatingBubbleController
 import com.evertrail.doomscroll.core.config.BlockingDefaults
 import com.evertrail.doomscroll.core.config.DetectorRulesStore
 import com.evertrail.doomscroll.counter.fallback.FallbackTierController
+import com.evertrail.doomscroll.detector.BrowserReelsDetector
 import com.evertrail.doomscroll.detector.FacebookReelsDetector
 import com.evertrail.doomscroll.detector.InstagramReelsDetector
 import com.evertrail.doomscroll.detector.SnapchatSpotlightDetector
@@ -31,6 +36,7 @@ import com.evertrail.doomscroll.engagement.PaceNudgeEvaluator
 import com.evertrail.doomscroll.engagement.ReelRecallOverlayActivity
 import com.evertrail.doomscroll.lock.D1LockController
 import com.evertrail.doomscroll.lock.D1LockDecision
+import com.evertrail.doomscroll.lock.D1LockOverlayActivity
 import com.evertrail.doomscroll.lock.D1LockOverlayLauncher
 import com.evertrail.doomscroll.meme.MemeLanguageVoter
 import com.evertrail.doomscroll.widget.WidgetUpdater
@@ -91,6 +97,9 @@ class ReelsAccessibilityService : AccessibilityService() {
     @Inject
     lateinit var memeLanguageVoter: MemeLanguageVoter
 
+    @Inject
+    lateinit var mediaSilencer: MediaSilencer
+
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -112,6 +121,7 @@ class ReelsAccessibilityService : AccessibilityService() {
     private val tiktokDetector = TikTokDetector(rulesProvider = rulesProvider)
     private val snapchatDetector = SnapchatSpotlightDetector(rulesProvider = rulesProvider)
     private val facebookDetector = FacebookReelsDetector(rulesProvider = rulesProvider)
+    private val browserDetector = BrowserReelsDetector(rulesProvider = rulesProvider)
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -128,7 +138,9 @@ class ReelsAccessibilityService : AccessibilityService() {
             serviceScope.launch {
                 val enforcement = blockEngine.checkAndEnforce()
                 if (enforcement.decision != null) {
-                    blockOverlayLauncher.launch(this@ReelsAccessibilityService, appId, enforcement.decision)
+                    val activePkg = lastTargetPackage ?: appId
+                    prepareForBlockingLaunch(activePkg)
+                    blockOverlayLauncher.launch(this@ReelsAccessibilityService, activePkg, enforcement.decision)
                 } else if (enforcement.shouldWarnFiveReelsLeft) {
                     mainHandler.post {
                         Toast.makeText(
@@ -167,9 +179,18 @@ class ReelsAccessibilityService : AccessibilityService() {
 
         if (pkg in TargetApps.IGNORED_SYSTEM_PACKAGES) return
 
+        // If a lock screen is visible and YouTube tries to play in a floating PiP mini-window,
+        // immediately re-silence audio focus so PiP cannot play over the lock screen.
+        if ((BlockReelsOverlayActivity.isOverlayVisible || D1LockOverlayActivity.isOverlayVisible) &&
+            pkg == TargetApps.YOUTUBE
+        ) {
+            mediaSilencer.silenceAndHoldFocus(this)
+            return
+        }
+
         _foregroundPackage.value = pkg
 
-        if (pkg in TargetApps.ALL_PACKAGES) {
+        if (pkg in TargetApps.ALL_MONITORED_PACKAGES) {
             lastTargetPackage = pkg
             targetEventChannel.trySend(pkg)
         } else if (lastTargetPackage != null && pkg != packageName) {
@@ -230,15 +251,17 @@ class ReelsAccessibilityService : AccessibilityService() {
         val root = rootInActiveWindow ?: return
         val screenWidthPx = resources.displayMetrics.widthPixels
 
-        val detection = when (pkg) {
-            TargetApps.INSTAGRAM, TargetApps.INSTAGRAM_LITE ->
+        val detection = when {
+            pkg == TargetApps.INSTAGRAM || pkg == TargetApps.INSTAGRAM_LITE ->
                 instagramDetector.detect(root, pkg, screenWidthPx)
-            TargetApps.YOUTUBE -> youtubeDetector.detect(root, pkg, screenWidthPx)
-            TargetApps.TIKTOK_MUSICAL, TargetApps.TIKTOK_TRILL ->
+            pkg == TargetApps.YOUTUBE -> youtubeDetector.detect(root, pkg, screenWidthPx)
+            pkg == TargetApps.TIKTOK_MUSICAL || pkg == TargetApps.TIKTOK_TRILL ->
                 tiktokDetector.detect(root, pkg, screenWidthPx)
-            TargetApps.SNAPCHAT -> snapchatDetector.detect(root, pkg, screenWidthPx)
-            TargetApps.FACEBOOK, TargetApps.FACEBOOK_LITE ->
+            pkg == TargetApps.SNAPCHAT -> snapchatDetector.detect(root, pkg, screenWidthPx)
+            pkg == TargetApps.FACEBOOK || pkg == TargetApps.FACEBOOK_LITE ->
                 facebookDetector.detect(root, pkg, screenWidthPx)
+            pkg in TargetApps.BROWSER_PACKAGES ->
+                browserDetector.detect(root, pkg, screenWidthPx)
             else -> return
         }
 
@@ -248,6 +271,7 @@ class ReelsAccessibilityService : AccessibilityService() {
         }
 
         val videoId = detection.videoIdentifier
+        val logicalAppId = detection.logicalAppId ?: pkg
         if (detection.isDetected && !videoId.isNullOrBlank()) {
             if (videoId != lastVotedVideoId) {
                 lastVotedVideoId = videoId
@@ -256,6 +280,7 @@ class ReelsAccessibilityService : AccessibilityService() {
             // Check D1 schedule lock BEFORE quota blocking (matches BrainPal precedence)
             val d1Decision = d1LockController.checkLock()
             if (d1Decision is D1LockDecision.Locked) {
+                prepareForBlockingLaunch(pkg)
                 d1LockOverlayLauncher.launch(
                     context = this,
                     sourceAppId = pkg,
@@ -268,6 +293,7 @@ class ReelsAccessibilityService : AccessibilityService() {
 
             val enforcement = blockEngine.checkAndEnforce()
             if (enforcement.decision != null) {
+                prepareForBlockingLaunch(pkg)
                 blockOverlayLauncher.launch(this, pkg, enforcement.decision)
                 return
             }
@@ -275,13 +301,48 @@ class ReelsAccessibilityService : AccessibilityService() {
                 context = this,
                 initialCount = reelsScrollManager.liveState.value.todayReelCount
             )
-            reelsScrollManager.onReelSeen(videoId = videoId, appId = pkg)
+            reelsScrollManager.onReelSeen(videoId = videoId, appId = logicalAppId)
         } else if (!detection.isDetected && reelsScrollManager.hasActiveSession()) {
-            // Still in app (e.g., YouTube Home or IG Feed), no longer on Reels/Shorts tab
+            // Still in app/browser (e.g., YouTube Home, IG Feed, or normal web page), no longer on Reels/Shorts
             instagramDetector.reset()
             floatingBubbleController.hide(this)
             reelsScrollManager.endSession()
         }
+    }
+
+    /**
+     * Prevents YouTube Picture-in-Picture (PiP) and browser background audio from continuing
+     * on top of the lock overlay:
+     * 1. Synchronously grabs exclusive transient AudioFocus + dispatches MEDIA_PAUSE.
+     * 2. For YouTube, exits the Shorts player via GLOBAL_ACTION_BACK and waits briefly so
+     *    YouTube pauses and leaves Shorts BEFORE our overlay Activity triggers onUserLeaveHint().
+     */
+    private suspend fun prepareForBlockingLaunch(sourcePackage: String) {
+        mediaSilencer.silenceAndHoldFocus(this)
+        if (sourcePackage == TargetApps.YOUTUBE) {
+            performGlobalAction(GLOBAL_ACTION_BACK)
+            delay(YOUTUBE_PIP_SETTLE_MS)
+            if (isFloatingPipWindowVisible(TargetApps.YOUTUBE)) {
+                mediaSilencer.silenceAndHoldFocus(this)
+                performGlobalAction(GLOBAL_ACTION_HOME)
+            }
+        }
+    }
+
+    private fun isFloatingPipWindowVisible(targetPackage: String): Boolean {
+        val dm = resources.displayMetrics
+        val screenArea = (dm.widthPixels.toLong() * dm.heightPixels.toLong()).coerceAtLeast(1L)
+        val rect = Rect()
+        return runCatching {
+            windows.orEmpty().any { window ->
+                if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION) return@any false
+                val rootPkg = window.root?.packageName?.toString()
+                if (rootPkg != targetPackage) return@any false
+                window.getBoundsInScreen(rect)
+                val area = rect.width().toLong().coerceAtLeast(0L) * rect.height().toLong().coerceAtLeast(0L)
+                area in 1L until (screenArea * 45L / 100L)
+            }
+        }.getOrDefault(false)
     }
 
     private suspend fun handleWatchdogRestart() {
@@ -308,7 +369,15 @@ class ReelsAccessibilityService : AccessibilityService() {
                     AccessibilityAction.PERFORM_BACK -> {
                         performGlobalAction(GLOBAL_ACTION_BACK)
                     }
+                    AccessibilityAction.EXIT_TO_HOME -> {
+                        mediaSilencer.silenceAndHoldFocus(this@ReelsAccessibilityService)
+                        performGlobalAction(GLOBAL_ACTION_HOME)
+                    }
+                    AccessibilityAction.PAUSE_MEDIA -> {
+                        mediaSilencer.silenceAndHoldFocus(this@ReelsAccessibilityService)
+                    }
                     AccessibilityAction.PLAY_MEDIA -> {
+                        mediaSilencer.releaseFocus(this@ReelsAccessibilityService)
                         val audio = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
                         audio?.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY))
                         audio?.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY))
@@ -354,6 +423,7 @@ class ReelsAccessibilityService : AccessibilityService() {
     companion object {
         private const val TAG = "ReelsA11yService"
         private const val DETECTION_THROTTLE_MS = 180L
+        private const val YOUTUBE_PIP_SETTLE_MS = 140L
         private const val WATCHDOG_WINDOW_MS = 600_000L
         private const val MAX_RESTARTS_PER_WINDOW = 5
         private const val RESTART_BACKOFF_MS = 1_000L

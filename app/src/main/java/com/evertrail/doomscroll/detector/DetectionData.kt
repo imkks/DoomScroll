@@ -6,7 +6,8 @@ data class DetectionData(
     val isPanelOpen: Boolean = false,
     val isAd: Boolean = false,
     val author: String? = null,
-    val caption: String? = null
+    val caption: String? = null,
+    val logicalAppId: String? = null
 ) {
     companion object {
         val NOT_DETECTED = DetectionData(isDetected = false)

@@ -129,7 +129,7 @@ fun BlockScreen(
                 color = ObsidianColors.TextPrimary
             )
             Text(
-                text = "Cut off Instagram, YouTube Shorts & TikTok right now.",
+                text = "Cut off Instagram, YouTube Shorts, TikTok & browser reels right now.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = ObsidianColors.TextSecondary
             )

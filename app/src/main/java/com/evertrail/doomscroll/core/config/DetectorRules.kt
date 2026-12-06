@@ -41,6 +41,31 @@ data class KeywordRules(
     val adCtaLabels: Set<String>
 )
 
+data class BrowserRules(
+    val urlBarIds: List<String>,
+    val extraShortFormPatterns: List<String> = emptyList()
+) {
+    companion object {
+        val DEFAULT = BrowserRules(
+            urlBarIds = listOf(
+                "com.android.chrome:id/url_bar",
+                "com.chrome.beta:id/url_bar",
+                "com.chrome.dev:id/url_bar",
+                "com.brave.browser:id/url_bar",
+                "com.microsoft.emmx:id/url_bar",
+                "com.sec.android.app.sbrowser:id/location_bar_edit_text",
+                "org.mozilla.firefox:id/mozac_browser_toolbar_url_view",
+                "org.mozilla.fenix:id/mozac_browser_toolbar_url_view",
+                "com.opera.browser:id/url_field",
+                "com.opera.mini.native:id/url_field",
+                "com.vivaldi.browser:id/url_bar",
+                "com.duckduckgo.mobile.android:id/omniboxTextInput",
+                "com.kiwibrowser.browser:id/url_bar"
+            )
+        )
+    }
+}
+
 data class DetectorRules(
     val version: Int,
     val updatedAt: String,
@@ -49,7 +74,8 @@ data class DetectorRules(
     val tiktok: TikTokRules,
     val snapchat: SnapchatRules,
     val facebook: FacebookRules,
-    val keywords: KeywordRules
+    val keywords: KeywordRules,
+    val browser: BrowserRules = BrowserRules.DEFAULT
 ) {
     companion object {
         val DEFAULT = DetectorRules(
@@ -183,6 +209,18 @@ object DetectorRulesParser {
             adCtaLabels = kwObj.optJSONArray("adCtaLabels")?.toLowercaseSet().orEmpty()
         )
 
+        val browserObj = root.optJSONObject("browser")
+        val browser = if (browserObj != null) {
+            BrowserRules(
+                urlBarIds = browserObj.optJSONArray("urlBarIds")?.toStringList()
+                    ?.takeIf { it.isNotEmpty() } ?: BrowserRules.DEFAULT.urlBarIds,
+                extraShortFormPatterns = browserObj.optJSONArray("extraShortFormPatterns")
+                    ?.toLowercaseList().orEmpty()
+            )
+        } else {
+            BrowserRules.DEFAULT
+        }
+
         DetectorRules(
             version = version,
             updatedAt = updatedAt,
@@ -191,7 +229,8 @@ object DetectorRulesParser {
             tiktok = tt,
             snapchat = sc,
             facebook = fb,
-            keywords = kw
+            keywords = kw,
+            browser = browser
         )
     }.getOrNull()
 

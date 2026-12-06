@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
+import com.evertrail.doomscroll.blocking.MediaSilencer
 import com.evertrail.doomscroll.core.config.BlockingDefaults
 import com.evertrail.doomscroll.counter.AccessibilityAction
 import com.evertrail.doomscroll.counter.AccessibilityActionBus
@@ -61,6 +62,9 @@ class D1LockOverlayActivity : ComponentActivity() {
 
     @Inject
     lateinit var accessibilityActionBus: AccessibilityActionBus
+
+    @Inject
+    lateinit var mediaSilencer: MediaSilencer
 
     private val sourceAppIdState = mutableStateOf("")
     private val scheduleLabelState = mutableStateOf("Scheduled Lock")
@@ -191,11 +195,13 @@ class D1LockOverlayActivity : ComponentActivity() {
         super.onStart()
         isOverlayVisible = true
         lastLaunchAttemptElapsedMs = 0L
+        mediaSilencer.silenceAndHoldFocus(this)
     }
 
     override fun onStop() {
         super.onStop()
         isOverlayVisible = false
+        mediaSilencer.releaseFocus(this)
     }
 
     private fun applyIntent(intent: Intent?) {
@@ -206,11 +212,18 @@ class D1LockOverlayActivity : ComponentActivity() {
     }
 
     private fun leaveApp() {
-        accessibilityActionBus.emit(AccessibilityAction.PERFORM_BACK)
+        mediaSilencer.silenceAndHoldFocus(this)
+        val src = sourceAppIdState.value
+        if (src == TargetApps.YOUTUBE || src in TargetApps.BROWSER_PACKAGES) {
+            accessibilityActionBus.emit(AccessibilityAction.EXIT_TO_HOME)
+        } else {
+            accessibilityActionBus.emit(AccessibilityAction.PERFORM_BACK)
+        }
         finish()
     }
 
     private fun pauseScheduleForTenMinutes() {
+        mediaSilencer.releaseFocus(this)
         lifecycleScope.launch {
             val id = scheduleIdState.longValue
             if (id > 0L) {

@@ -70,7 +70,10 @@ class BlockingEnforcementE2eTest {
             reelsRepository = reelsRepository,
             reelsEventDao = db.reelsEventDao()
         )
-        overlayLauncher = BlockOverlayLauncher(FloatingBubbleController(AppPreferences(context)))
+        overlayLauncher = BlockOverlayLauncher(
+            floatingBubbleController = FloatingBubbleController(AppPreferences(context)),
+            mediaSilencer = com.evertrail.doomscroll.blocking.MediaSilencer()
+        )
     }
 
     @After

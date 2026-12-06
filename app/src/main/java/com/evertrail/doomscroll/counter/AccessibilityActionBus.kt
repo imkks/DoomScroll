@@ -8,6 +8,8 @@ import javax.inject.Singleton
 
 enum class AccessibilityAction {
     PERFORM_BACK,
+    EXIT_TO_HOME,
+    PAUSE_MEDIA,
     PLAY_MEDIA
 }
 

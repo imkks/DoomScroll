@@ -105,6 +105,9 @@ class BlockReelsOverlayActivity : ComponentActivity() {
     @Inject
     lateinit var roastMemeMediaCache: RoastMemeMediaCache
 
+    @Inject
+    lateinit var mediaSilencer: MediaSilencer
+
     private lateinit var nfcGateReader: NfcGateReader
 
     private val sourceAppIdState = mutableStateOf("")
@@ -179,11 +182,13 @@ class BlockReelsOverlayActivity : ComponentActivity() {
         super.onStart()
         isOverlayVisible = true
         lastLaunchAttemptElapsedMs = 0L
+        mediaSilencer.silenceAndHoldFocus(this)
     }
 
     override fun onStop() {
         super.onStop()
         isOverlayVisible = false
+        mediaSilencer.releaseFocus(this)
     }
 
     private fun applyIntent(intent: Intent?) {
@@ -196,6 +201,7 @@ class BlockReelsOverlayActivity : ComponentActivity() {
 
     private fun executeGateAction(action: PendingGateAction) {
         pendingGateAction.value = null
+        mediaSilencer.releaseFocus(this)
         lifecycleScope.launch {
             when (action) {
                 PendingGateAction.PAUSE_FIVE_MIN -> {
@@ -211,7 +217,13 @@ class BlockReelsOverlayActivity : ComponentActivity() {
     }
 
     private fun leaveTargetApp() {
-        accessibilityActionBus.emit(AccessibilityAction.PERFORM_BACK)
+        mediaSilencer.silenceAndHoldFocus(this)
+        val src = sourceAppIdState.value
+        if (src == TargetApps.YOUTUBE || src in TargetApps.BROWSER_PACKAGES) {
+            accessibilityActionBus.emit(AccessibilityAction.EXIT_TO_HOME)
+        } else {
+            accessibilityActionBus.emit(AccessibilityAction.PERFORM_BACK)
+        }
         finish()
     }
 

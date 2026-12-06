@@ -2,16 +2,16 @@ package com.evertrail.doomscroll.lock
 
 import android.content.Context
 import android.content.Intent
-import android.media.AudioManager
 import android.util.Log
-import android.view.KeyEvent
+import com.evertrail.doomscroll.blocking.MediaSilencer
 import com.evertrail.doomscroll.bubble.FloatingBubbleController
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
 class D1LockOverlayLauncher @Inject constructor(
-    private val floatingBubbleController: FloatingBubbleController
+    private val floatingBubbleController: FloatingBubbleController,
+    private val mediaSilencer: MediaSilencer
 ) {
     fun launch(
         context: Context,
@@ -26,7 +26,7 @@ class D1LockOverlayLauncher @Inject constructor(
 
         D1LockOverlayActivity.markLaunchAttempt()
         floatingBubbleController.hide(context)
-        pauseBackgroundMedia(context)
+        mediaSilencer.silenceAndHoldFocus(context)
 
         val intent = Intent(context, D1LockOverlayActivity::class.java).apply {
             addFlags(
@@ -46,14 +46,6 @@ class D1LockOverlayLauncher @Inject constructor(
         }.onFailure { err ->
             Log.e(TAG, "Failed to launch D1LockOverlayActivity", err)
         }.getOrDefault(false)
-    }
-
-    private fun pauseBackgroundMedia(context: Context) {
-        val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
-        runCatching {
-            audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE))
-            audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PAUSE))
-        }
     }
 
     companion object {
