@@ -104,7 +104,15 @@ jobs:
             echo "::error::Signed AAB not found at $SRC_AAB"
             exit 1
           fi
-          jarsigner -verify -strict "$SRC_AAB"
+          # Note: Do not use -strict because Android upload keystores are self-signed
+          # (JDK 17 -strict fails on self-signed certs / non-CA PKIX chains).
+          jarsigner -verify "$SRC_AAB"
+          CERT_INFO="$(keytool -printcert -jarfile "$SRC_AAB")"
+          if [[ "$CERT_INFO" == *"Not a signed jar file"* ]] || [[ -z "$CERT_INFO" ]]; then
+            echo "::error::AAB is not signed!"
+            exit 1
+          fi
+          echo "$CERT_INFO" | grep -E "Owner:|SHA1:|SHA256:" || true
           mkdir -p release-dist
           OUT_AAB="release-dist/doomscroll-v${{ inputs.version_name }}-${{ inputs.version_code }}-release.aab"
           cp "$SRC_AAB" "$OUT_AAB"
