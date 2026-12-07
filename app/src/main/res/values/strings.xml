@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">DoomScroll</string>
-    <string name="accessibility_service_description">Detects and counts short-form reels across YouTube, Instagram, TikTok, Snapchat, and Facebook, and enforces your configured scroll limits.</string>
+    <string name="accessibility_service_description">Detects and counts short-form videos across Instagram Reels, YouTube Shorts, TikTok, Snapchat Spotlight, Facebook Reels, and mobile browsers, and enforces your configured limits. All processing stays 100% on-device; no personal data is collected or shared.</string>
     <string name="accessibility_service_summary">Count and limit short-form reels</string>
     <string name="channel_foreground_name">Active Monitoring</string>
     <string name="channel_nudges_name">Scroll Nudges &amp; Limits</string>

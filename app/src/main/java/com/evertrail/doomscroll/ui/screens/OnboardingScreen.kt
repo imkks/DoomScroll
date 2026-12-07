@@ -245,21 +245,21 @@ fun OnboardingScreen(
 
                     OnboardingStepRow(
                         title = "1. Reel Detection & Blocking",
-                        subtitle = "Accessibility Service",
+                        subtitle = "Accessibility Service · On-device detection only",
                         granted = permissions.accessibilityEnabled,
                         isNext = nextIndex == 0,
                         onClick = onGrantAccessibility
                     )
                     OnboardingStepRow(
                         title = "2. Mascot Counter & Lock Screen",
-                        subtitle = "Draw Over Apps",
+                        subtitle = "Draw Over Apps · Floating counter & lock screen",
                         granted = permissions.overlayGranted,
                         isNext = nextIndex == 1,
                         onClick = onGrantOverlay
                     )
                     OnboardingStepRow(
                         title = "3. Binge Alerts",
-                        subtitle = "Notifications",
+                        subtitle = "Notifications · Active shield & binge alerts",
                         granted = permissions.notificationsGranted,
                         isNext = nextIndex == 2,
                         onClick = onGrantNotifications

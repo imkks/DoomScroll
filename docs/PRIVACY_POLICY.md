@@ -81,7 +81,7 @@ DoomScroll requests only the permissions required for its features. Optional per
 | **Usage Access** (`PACKAGE_USAGE_STATS`) | Optional on-device backup counter if Accessibility Service is disabled. | **No** |
 | **Foreground Service (`specialUse`)** (`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE`) | Keeps the user-visible floating reel counter active strictly while scrolling supported feeds (with a persistent notification). | **No** |
 | **Notifications** (`POST_NOTIFICATIONS`) | Shows the persistent active-shield notification and optional binge/lock reminders. | **No** |
-| **Ignore Battery Optimizations** (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`) | Optional permission to prevent aggressive OEM battery killers from terminating your active shield or scheduled locks. | **No** |
+| **Battery Unrestricted (User App Info)** | Optional system setting (opened via Android App Info, with no special background-exemption manifest permission) to prevent aggressive OEM battery killers from terminating your active shield or scheduled locks. | **No** |
 | **Run at Startup** (`RECEIVE_BOOT_COMPLETED`) | Automatically re-arms your configured scheduled locks (e.g., Sleep Lock) after a device reboot. | **No** |
 | **NFC** (`NFC`) | Optional physical NFC tag tap-to-unlock gate (disabled by default; opt-in only). | **No** |
 | **Vibration** (`VIBRATE`) | Subtle haptic feedback on interactive controls. | **No** |
@@ -94,7 +94,7 @@ DoomScroll requests only the permissions required for its features. Optional per
 ## 6. Network Requests & Third-Party Content
 
 DoomScroll does **not** run a backend user-tracking server. Network access (`INTERNET`, strictly HTTPS) is used only for:
-1. **Downloading public roast meme images/animations (`.webp`/`.gif`)**: When a milestone roast or lock screen displays an animated meme, DoomScroll fetches the static media file over HTTPS from the configured media CDN (e.g., `puraa.regainapp.ai`) and caches it locally on your device. If you are offline, DoomScroll falls back seamlessly to bundled offline animations.
+1. **Downloading public roast meme images/animations (`.webp`/`.gif`)**: When a milestone roast or lock screen displays an animated meme, DoomScroll fetches the static media file over HTTPS from the configured media CDN (`pub-09ed44bec41e47b28b300bac00418c8c.r2.dev`) and caches it locally on your device. If you are offline, DoomScroll falls back seamlessly to bundled offline animations.
 2. **Optional Remote Config / Catalog Sync**: Only if you manually enter a custom HTTPS URL in **Settings → Advanced Sync**, DoomScroll fetches that JSON file over HTTPS.
 
 As with any standard HTTPS request on the internet, the content host/CDN receiving a static image request automatically sees your device's network IP address and standard HTTP headers (such as a generic User-Agent) in order to deliver the file. DoomScroll never attaches any user ID, device ID, reel count, app list, or personal data to these requests.

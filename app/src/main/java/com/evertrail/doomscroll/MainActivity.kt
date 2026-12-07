@@ -1,6 +1,8 @@
 package com.evertrail.doomscroll
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -26,10 +28,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.evertrail.doomscroll.core.config.LegalLinks
 import com.evertrail.doomscroll.engagement.SealedGuessActivity
 import com.evertrail.doomscroll.ui.MainViewModel
+import com.evertrail.doomscroll.ui.components.AccessibilityDisclosureDialog
 import com.evertrail.doomscroll.ui.components.AppTab
 import com.evertrail.doomscroll.ui.components.FloatingBottomDock
+import com.evertrail.doomscroll.ui.components.UsageAccessDisclosureDialog
 import com.evertrail.doomscroll.ui.screens.BlockScreen
 import com.evertrail.doomscroll.ui.screens.HomeScreen
 import com.evertrail.doomscroll.ui.screens.OnboardingScreen
@@ -60,6 +65,17 @@ private fun DoomScrollApp(
 
     var selectedTab by rememberSaveable { mutableStateOf(AppTab.HOME) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showAccessibilityDisclosure by rememberSaveable { mutableStateOf(false) }
+    var showUsageAccessDisclosure by rememberSaveable { mutableStateOf(false) }
+
+    val openPrivacyPolicy = {
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(LegalLinks.PRIVACY_POLICY_URL))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        }
+        Unit
+    }
 
     val permissions by viewModel.permissions.collectAsStateWithLifecycle()
     val onboardingCompleted by viewModel.onboardingCompleted.collectAsStateWithLifecycle()
@@ -101,9 +117,7 @@ private fun DoomScrollApp(
     if (!onboardingCompleted) {
         OnboardingScreen(
             permissions = permissions,
-            onGrantAccessibility = {
-                context.startActivity(viewModel.permissionChecker.accessibilitySettingsIntent())
-            },
+            onGrantAccessibility = { showAccessibilityDisclosure = true },
             onGrantOverlay = {
                 context.startActivity(viewModel.permissionChecker.overlaySettingsIntent())
             },
@@ -114,108 +128,126 @@ private fun DoomScrollApp(
             },
             onComplete = viewModel::completeOnboarding
         )
-        return
-    }
+    } else {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(ObsidianColors.Canvas)
+                .statusBarsPadding()
+        ) {
+            when (selectedTab) {
+                AppTab.HOME -> HomeScreen(
+                    todayCount = todayCount,
+                    todayWatchMinutes = todayWatchMinutes,
+                    dailyGoal = dailyGoal,
+                    weeklyStats = weeklyStats,
+                    blockingConfig = blockingConfig,
+                    blockUiState = blockUiState,
+                    todayGuess = todayGuess,
+                    permissions = permissions,
+                    accessibilityConnected = accessibilityConnected,
+                    onOpenSettings = { showSettings = true },
+                    onLockAllNow = { viewModel.activateHardBlock(30L) },
+                    onClearHardBlock = viewModel::clearHardBlock,
+                    onEnableShield = { viewModel.toggleBlocking(true) },
+                    onOpenSealedGuess = { hasGuess ->
+                        val mode = if (hasGuess) SealedGuessActivity.MODE_REVEAL else SealedGuessActivity.MODE_SEAL
+                        context.startActivity(SealedGuessActivity.createIntent(context, mode))
+                    }
+                )
+                AppTab.BLOCK -> BlockScreen(
+                    blockingConfig = blockingConfig,
+                    blockUiState = blockUiState,
+                    lockSchedules = lockSchedules,
+                    onToggleBlocking = viewModel::toggleBlocking,
+                    onApplyShieldMode = viewModel::applyShieldMode,
+                    onAdjustAllowedReels = viewModel::adjustAllowedReels,
+                    onAdjustWindowMinutes = viewModel::adjustWindowMinutes,
+                    onAdjustCooldownMinutes = viewModel::adjustCooldownMinutes,
+                    onActivateHardBlock = viewModel::activateHardBlock,
+                    onClearHardBlock = viewModel::clearHardBlock,
+                    onAddBedtimeSchedule = viewModel::addBedtimeSchedule,
+                    onAddDeepWorkSchedule = viewModel::addDeepWorkSchedule,
+                    onAddOneHourSchedule = viewModel::addActiveOneHourSchedule,
+                    onAddCustomSchedule = viewModel::addCustomSchedule,
+                    onToggleSchedule = viewModel::toggleLockSchedule,
+                    onDeleteSchedule = viewModel::deleteLockSchedule
+                )
+                AppTab.STATS -> StatsScreen(
+                    todayCount = todayCount,
+                    dailyGoal = dailyGoal,
+                    todaySplits = todaySplits,
+                    weeklyStats = weeklyStats
+                )
+            }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(ObsidianColors.Canvas)
-            .statusBarsPadding()
-    ) {
-        when (selectedTab) {
-            AppTab.HOME -> HomeScreen(
-                todayCount = todayCount,
-                todayWatchMinutes = todayWatchMinutes,
-                dailyGoal = dailyGoal,
-                weeklyStats = weeklyStats,
-                blockingConfig = blockingConfig,
-                blockUiState = blockUiState,
-                todayGuess = todayGuess,
-                permissions = permissions,
-                accessibilityConnected = accessibilityConnected,
-                onOpenSettings = { showSettings = true },
-                onLockAllNow = { viewModel.activateHardBlock(30L) },
-                onClearHardBlock = viewModel::clearHardBlock,
-                onEnableShield = { viewModel.toggleBlocking(true) },
-                onOpenSealedGuess = { hasGuess ->
-                    val mode = if (hasGuess) SealedGuessActivity.MODE_REVEAL else SealedGuessActivity.MODE_SEAL
-                    context.startActivity(SealedGuessActivity.createIntent(context, mode))
-                }
-            )
-            AppTab.BLOCK -> BlockScreen(
-                blockingConfig = blockingConfig,
-                blockUiState = blockUiState,
-                lockSchedules = lockSchedules,
-                onToggleBlocking = viewModel::toggleBlocking,
-                onApplyShieldMode = viewModel::applyShieldMode,
-                onAdjustAllowedReels = viewModel::adjustAllowedReels,
-                onAdjustWindowMinutes = viewModel::adjustWindowMinutes,
-                onAdjustCooldownMinutes = viewModel::adjustCooldownMinutes,
-                onActivateHardBlock = viewModel::activateHardBlock,
-                onClearHardBlock = viewModel::clearHardBlock,
-                onAddBedtimeSchedule = viewModel::addBedtimeSchedule,
-                onAddDeepWorkSchedule = viewModel::addDeepWorkSchedule,
-                onAddOneHourSchedule = viewModel::addActiveOneHourSchedule,
-                onAddCustomSchedule = viewModel::addCustomSchedule,
-                onToggleSchedule = viewModel::toggleLockSchedule,
-                onDeleteSchedule = viewModel::deleteLockSchedule
-            )
-            AppTab.STATS -> StatsScreen(
-                todayCount = todayCount,
-                dailyGoal = dailyGoal,
-                todaySplits = todaySplits,
-                weeklyStats = weeklyStats
+            FloatingBottomDock(
+                selectedTab = selectedTab,
+                onSelect = { selectedTab = it },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
             )
         }
 
-        FloatingBottomDock(
-            selectedTab = selectedTab,
-            onSelect = { selectedTab = it },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
+        if (showSettings) {
+            SettingsSheet(
+                permissions = permissions,
+                bubbleEnabled = bubbleEnabled,
+                nfcTagPreferred = nfcTagPreferred,
+                dailyGoal = dailyGoal,
+                memeLanguageState = memeLanguageState,
+                remoteRulesUrl = remoteRulesUrl,
+                remoteSyncStatus = remoteSyncStatus,
+                remoteRoastUrl = remoteRoastUrl,
+                remoteRoastSyncStatus = remoteRoastSyncStatus,
+                onDismiss = { showSettings = false },
+                onToggleBubble = viewModel::toggleBubbleEnabled,
+                onToggleNfcTagPreferred = viewModel::toggleNfcTagPreferred,
+                onSetDailyGoal = viewModel::setDailyGoal,
+                onSelectLanguage = viewModel::selectMemeLanguage,
+                onResetAutoLanguage = viewModel::resetMemeLanguageAutoDetect,
+                onGrantAccessibility = { showAccessibilityDisclosure = true },
+                onGrantOverlay = {
+                    context.startActivity(viewModel.permissionChecker.overlaySettingsIntent())
+                },
+                onGrantUsageStats = { showUsageAccessDisclosure = true },
+                onGrantNotifications = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        runtimePermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                },
+                onGrantBattery = {
+                    context.startActivity(viewModel.permissionChecker.batteryOptimizationIntent())
+                },
+                onUpdateRulesUrl = viewModel::updateRemoteRulesUrl,
+                onSyncRules = viewModel::syncRemoteDetectorRules,
+                onUpdateRoastUrl = viewModel::updateRemoteRoastUrl,
+                onSyncRoast = viewModel::syncRemoteRoastCatalog,
+                onOpenPrivacyPolicy = openPrivacyPolicy
+            )
+        }
+    }
+
+    if (showAccessibilityDisclosure) {
+        AccessibilityDisclosureDialog(
+            onAccept = {
+                showAccessibilityDisclosure = false
+                context.startActivity(viewModel.permissionChecker.accessibilitySettingsIntent())
+            },
+            onDecline = { showAccessibilityDisclosure = false },
+            onOpenPrivacyPolicy = openPrivacyPolicy
         )
     }
 
-    if (showSettings) {
-        SettingsSheet(
-            permissions = permissions,
-            bubbleEnabled = bubbleEnabled,
-            nfcTagPreferred = nfcTagPreferred,
-            dailyGoal = dailyGoal,
-            memeLanguageState = memeLanguageState,
-            remoteRulesUrl = remoteRulesUrl,
-            remoteSyncStatus = remoteSyncStatus,
-            remoteRoastUrl = remoteRoastUrl,
-            remoteRoastSyncStatus = remoteRoastSyncStatus,
-            onDismiss = { showSettings = false },
-            onToggleBubble = viewModel::toggleBubbleEnabled,
-            onToggleNfcTagPreferred = viewModel::toggleNfcTagPreferred,
-            onSetDailyGoal = viewModel::setDailyGoal,
-            onSelectLanguage = viewModel::selectMemeLanguage,
-            onResetAutoLanguage = viewModel::resetMemeLanguageAutoDetect,
-            onGrantAccessibility = {
-                context.startActivity(viewModel.permissionChecker.accessibilitySettingsIntent())
-            },
-            onGrantOverlay = {
-                context.startActivity(viewModel.permissionChecker.overlaySettingsIntent())
-            },
-            onGrantUsageStats = {
+    if (showUsageAccessDisclosure) {
+        UsageAccessDisclosureDialog(
+            onAccept = {
+                showUsageAccessDisclosure = false
                 context.startActivity(viewModel.permissionChecker.usageStatsSettingsIntent())
             },
-            onGrantNotifications = {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    runtimePermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
-            },
-            onGrantBattery = {
-                context.startActivity(viewModel.permissionChecker.batteryOptimizationIntent())
-            },
-            onUpdateRulesUrl = viewModel::updateRemoteRulesUrl,
-            onSyncRules = viewModel::syncRemoteDetectorRules,
-            onUpdateRoastUrl = viewModel::updateRemoteRoastUrl,
-            onSyncRoast = viewModel::syncRemoteRoastCatalog
+            onDecline = { showUsageAccessDisclosure = false },
+            onOpenPrivacyPolicy = openPrivacyPolicy
         )
     }
 }

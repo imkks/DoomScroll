@@ -58,18 +58,18 @@ Go to **GitHub Repo → Settings → Secrets and variables → Actions → New r
 
 ## 3. Pre-Submission Checklist (Before Uploading to Play Console)
 
-- [ ] **Privacy Policy URL live (HTTPS)** — Required by Play Console, especially because the app declares `AccessibilityService`, `PACKAGE_USAGE_STATS`, and `INTERNET`.
+- [x] **Privacy Policy URL live (HTTPS)** — Hosted at `https://kharcha-evertraillabs.notion.site/Privacy-Policy-for-DoomScroll-42ef1fc5d33580ad9461f952a180d807` and linked in-app under **Settings → Legal → Privacy Policy** and inside the permission disclosure dialogs.
   - Must explicitly state: *"DoomScroll processes Accessibility events strictly on-device in real time to detect and block short-form video feeds (Reels/Shorts/TikTok/Spotlight). Screen text, browsing history, and app activity are NEVER logged externally, uploaded, sold, or shared with third parties."*
   - Must also disclose that `INTERNET` is used only to download public roast GIF/WebP media assets and optional user-configured rule updates.
-- [ ] **In-App Prominent Disclosure for Accessibility** — Google Play **strictly requires** a clear disclosure screen shown **before** sending the user to Android's Accessibility Settings, explaining *what* data is accessed (current foreground app and short-form video UI state), *why* (to count reels and enforce user-configured limits/blocks), and that *no data leaves the device*.
-- [ ] **Unlisted YouTube Demo Video (30–60s)** — Required for the Accessibility API & Special-Use Foreground Service declarations. Record your phone screen showing:
+- [x] **In-App Prominent Disclosure for Accessibility & Usage Access** — Implemented in `AccessibilityDisclosureDialog` and `UsageAccessDisclosureDialog` (shown before sending the user to Android Settings from both Onboarding and Settings), explaining *what* data is accessed, *why*, that *no data leaves the device*, with explicit **Agree & Continue / Decline** buttons and Privacy Policy link.
+- [ ] **Unlisted YouTube Demo Videos (30–90s)** — Required for the Accessibility API & Special-Use Foreground Service declarations. Record your phone screen showing:
   1. Opening DoomScroll and seeing the prominent disclosure explaining Accessibility use.
-  2. Tapping Enable → turning on DoomScroll in Android Accessibility Settings.
-  3. Opening Instagram Reels or YouTube Shorts → floating counter increments live.
+  2. Tapping Agree & Continue → turning on DoomScroll in Android Accessibility Settings.
+  3. Opening Instagram Reels or YouTube Shorts → floating counter increments live (and showing the persistent notification for `specialUse` FGS).
   4. Reaching the limit (or tapping Hard Lock) → DoomScroll blocking overlay stops the feed and returns the user safely.
-- [ ] **Verify `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` & Third-Party Package Queries**:
-  - `AndroidManifest.xml` declares `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`. Play reviewers occasionally ask why it's needed — justify it as keeping scheduled locks and real-time foreground blocking alive on aggressive OEMs (Xiaomi/Samsung/OnePlus). If rejected on this permission, you can remove the manifest permission and guide users manually to App Info → Battery.
-  - Note: DoomScroll uses a targeted `<queries>` block (NOT `QUERY_ALL_PACKAGES`), which avoids the strict Broad Package Visibility review.
+- [x] **Verify `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` & Third-Party Package Queries**:
+  - `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` has been removed from `AndroidManifest.xml`; the "Battery Unrestricted" helper in Settings now directs users to standard Android App Info (`ACTION_APPLICATION_DETAILS_SETTINGS`).
+  - DoomScroll uses a targeted `<queries>` block (NOT `QUERY_ALL_PACKAGES`), which avoids the strict Broad Package Visibility review.
 - [ ] **Optional R8 / Shrinking**: Currently `isMinifyEnabled = false` in `app/build.gradle.kts` for safe first-release reflection behavior. If you later enable `isMinifyEnabled = true`, also upload `app/build/outputs/mapping/release/mapping.txt` to Play Console for readable crash stack traces.
 
 ---
@@ -229,6 +229,6 @@ If Play review asks about any remaining permission in `AndroidManifest.xml`:
 2. **"Version code already used"**
    - *Fix:* Re-run the GitHub Release workflow with a strictly higher `version_code` (e.g., `2` instead of `1`).
 3. **"`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` not permitted"**
-   - *Fix:* If Play Console flags this permission, remove `<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />` from `AndroidManifest.xml` and direct users to Settings → Apps → DoomScroll → Battery instead.
+   - *Status:* Already removed from `AndroidManifest.xml`; Settings opens App Info (`ACTION_APPLICATION_DETAILS_SETTINGS`) instead.
 4. **"YouTube review video unreachable"**
    - *Fix:* Set YouTube visibility to **Unlisted** (NOT Private — Google reviewers cannot sign in to view Private videos).

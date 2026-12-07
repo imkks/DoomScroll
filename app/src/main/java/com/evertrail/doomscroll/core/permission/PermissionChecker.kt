@@ -89,7 +89,7 @@ class PermissionChecker @Inject constructor(
 
     fun batteryOptimizationIntent(): Intent =
         Intent(
-            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
             Uri.parse("package:${context.packageName}")
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 }

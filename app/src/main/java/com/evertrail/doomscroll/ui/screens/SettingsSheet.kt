@@ -47,6 +47,7 @@ import com.evertrail.doomscroll.ui.theme.ObsidianColors
 
 private data class PermissionEntry(
     val title: String,
+    val subtitle: String,
     val granted: Boolean,
     val onAction: () -> Unit
 )
@@ -77,7 +78,8 @@ fun SettingsSheet(
     onUpdateRulesUrl: (String) -> Unit,
     onSyncRules: () -> Unit,
     onUpdateRoastUrl: (String) -> Unit,
-    onSyncRoast: () -> Unit
+    onSyncRoast: () -> Unit,
+    onOpenPrivacyPolicy: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showLanguagePicker by remember { mutableStateOf(false) }
@@ -85,11 +87,36 @@ fun SettingsSheet(
     var showAdvanced by remember { mutableStateOf(false) }
 
     val allPermissions = listOf(
-        PermissionEntry("Accessibility Service", permissions.accessibilityEnabled, onGrantAccessibility),
-        PermissionEntry("Draw Over Apps", permissions.overlayGranted, onGrantOverlay),
-        PermissionEntry("Notifications", permissions.notificationsGranted, onGrantNotifications),
-        PermissionEntry("Battery Unrestricted", permissions.batteryOptimizationIgnored, onGrantBattery),
-        PermissionEntry("Usage Access (Backup)", permissions.usageStatsGranted, onGrantUsageStats)
+        PermissionEntry(
+            "Accessibility Service",
+            "Detects & blocks Reels/Shorts strictly on-device",
+            permissions.accessibilityEnabled,
+            onGrantAccessibility
+        ),
+        PermissionEntry(
+            "Draw Over Apps",
+            "Live floating counter pill & lock overlays",
+            permissions.overlayGranted,
+            onGrantOverlay
+        ),
+        PermissionEntry(
+            "Notifications",
+            "Active shield status & binge alerts",
+            permissions.notificationsGranted,
+            onGrantNotifications
+        ),
+        PermissionEntry(
+            "Battery Unrestricted",
+            "Prevents OS from pausing scheduled locks",
+            permissions.batteryOptimizationIgnored,
+            onGrantBattery
+        ),
+        PermissionEntry(
+            "Usage Access (Backup)",
+            "Optional fallback counter when Accessibility is off",
+            permissions.usageStatsGranted,
+            onGrantUsageStats
+        )
     )
     val missingPermissions = allPermissions.filter { !it.granted }
     val grantedCount = allPermissions.size - missingPermissions.size
@@ -280,7 +307,7 @@ fun SettingsSheet(
                 )
 
                 missingPermissions.forEach { perm ->
-                    PermissionRowItem(perm.title, granted = false, onAction = perm.onAction)
+                    PermissionRowItem(perm.title, perm.subtitle, granted = false, onAction = perm.onAction)
                 }
 
                 if (grantedCount > 0) {
@@ -313,9 +340,45 @@ fun SettingsSheet(
 
                     if (showGrantedPermissions) {
                         allPermissions.filter { it.granted }.forEach { perm ->
-                            PermissionRowItem(perm.title, granted = true, onAction = perm.onAction)
+                            PermissionRowItem(perm.title, perm.subtitle, granted = true, onAction = perm.onAction)
                         }
                     }
+                }
+            }
+
+            // 4. Legal & Privacy Policy
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "LEGAL",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    color = ObsidianColors.TextMuted
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(ObsidianColors.Surface2)
+                        .clickable(onClick = onOpenPrivacyPolicy)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                        Text("Privacy Policy", fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                        Text(
+                            text = "100% on-device · View policy ↗",
+                            fontSize = 12.sp,
+                            color = ObsidianColors.Mint
+                        )
+                    }
+                    Text(
+                        text = "OPEN",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = ObsidianColors.TextSecondary
+                    )
                 }
             }
 
@@ -422,6 +485,7 @@ private fun SettingsToggleRow(
 @Composable
 private fun PermissionRowItem(
     title: String,
+    subtitle: String,
     granted: Boolean,
     onAction: () -> Unit
 ) {
@@ -435,7 +499,10 @@ private fun PermissionRowItem(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(title, fontSize = 14.sp, color = ObsidianColors.TextPrimary)
+        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+            Text(title, fontSize = 14.sp, color = ObsidianColors.TextPrimary)
+            Text(subtitle, fontSize = 12.sp, color = ObsidianColors.TextSecondary)
+        }
         Box(
             modifier = Modifier
                 .clip(CircleShape)

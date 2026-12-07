@@ -46,3 +46,8 @@ object NotificationIds {
     const val FLOATING_BUBBLE_FGS = 9910
     const val FALLBACK_COUNTER_FGS = 9912
 }
+
+object LegalLinks {
+    const val PRIVACY_POLICY_URL =
+        "https://kharcha-evertraillabs.notion.site/Privacy-Policy-for-DoomScroll-42ef1fc5d33580ad9461f952a180d807"
+}
