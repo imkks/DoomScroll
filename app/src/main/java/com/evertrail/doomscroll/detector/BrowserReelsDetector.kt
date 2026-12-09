@@ -148,17 +148,23 @@ class BrowserReelsDetector(
             val node = queue.poll() ?: continue
             visited++
             if (node.isVisibleToUser) {
-                node.getBoundsInScreen(bounds)
-                if (bounds.top > 240) {
-                    val text = (node.text?.toString() ?: node.contentDescription?.toString())?.trim()
-                    if (text != null &&
-                        text.length in 10..220 &&
-                        text != rawUrl &&
-                        !text.startsWith("http", ignoreCase = true) &&
-                        !isGenericWebChrome(text)
-                    ) {
-                        if (best == null || text.length > best.length) {
-                            best = text
+                val isControl = node.rangeInfo != null ||
+                    DetectorTextSanitizer.isControlClass(node.className)
+                if (!isControl) {
+                    node.getBoundsInScreen(bounds)
+                    if (bounds.top > 240) {
+                        val rawText = (node.text?.toString() ?: node.contentDescription?.toString())?.trim()
+                        val text = rawText?.let(DetectorTextSanitizer::normalizeCaption)
+                        if (text != null &&
+                            text.length in 10..220 &&
+                            text != rawUrl &&
+                            !text.startsWith("http", ignoreCase = true) &&
+                            !DetectorTextSanitizer.isVolatileMetricOrTimer(text) &&
+                            !isGenericWebChrome(text)
+                        ) {
+                            if (best == null || text.length > best.length) {
+                                best = text
+                            }
                         }
                     }
                 }
@@ -265,7 +271,10 @@ class BrowserReelsDetector(
 
         private val GENERIC_WEB_CHROME = setOf(
             "instagram", "youtube", "tiktok", "facebook", "snapchat",
-            "open app", "use app", "download app", "sign up", "log in"
+            "open app", "use app", "download app", "sign up", "log in",
+            "tap to unmute", "tap for sound", "click to unmute", "unmute", "mute",
+            "captions", "subtitles", "accept all", "allow cookies",
+            "view comments", "add a comment", "original audio", "original sound"
         )
 
         private val TIKTOK_NON_FEED_PREFIXES = listOf(

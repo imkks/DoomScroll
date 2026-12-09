@@ -34,7 +34,8 @@ class FacebookReelsDetector(
 
         for (node in tree.allNodes) {
             if (!node.isVisibleToUser) continue
-            val label = node.primaryLabel
+            if (DetectorTextSanitizer.isControlClass(node.className)) continue
+            val label = DetectorTextSanitizer.normalizeCaption(node.primaryLabel)
             if (label.isEmpty()) continue
             if (DetectionKeywords.containsAdLabel(label, rules.keywords) ||
                 DetectionKeywords.isAdCta(label, rules.keywords)
@@ -43,7 +44,13 @@ class FacebookReelsDetector(
                 continue
             }
             val lower = label.lowercase(Locale.ROOT)
-            if (lower in rules.keywords.actionKeywords) continue
+            if (lower in rules.keywords.actionKeywords ||
+                lower in rules.facebook.actionKeywords ||
+                lower in FB_CHROME_EXACT ||
+                DetectorTextSanitizer.isVolatileMetricOrTimer(label)
+            ) {
+                continue
+            }
             val cleaned = label.replace(NON_ALPHANUM_REGEX, " ").trim()
             if (cleaned.length >= 6) {
                 candidates.add(cleaned)
@@ -56,10 +63,7 @@ class FacebookReelsDetector(
             .joinToString("_")
             .take(40)
 
-        val videoId = signature.takeIf { it.isNotEmpty() }?.let {
-            val prefix = if (isAd) "fb_ad" else "fb"
-            "${prefix}_$it"
-        }
+        val videoId = signature.takeIf { it.isNotEmpty() }?.let { "fb_$it" }
 
         return DetectionData(
             isDetected = true,
@@ -72,5 +76,6 @@ class FacebookReelsDetector(
 
     companion object {
         private val NON_ALPHANUM_REGEX = Regex("[^\\p{L}\\p{N}]+")
+        private val FB_CHROME_EXACT = setOf("reels", "watch", "follow", "following")
     }
 }

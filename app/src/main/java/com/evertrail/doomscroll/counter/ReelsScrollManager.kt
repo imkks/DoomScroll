@@ -32,6 +32,11 @@ data class SessionSummary(
     val audioCounts: Map<AudioState, Int>
 )
 
+enum class TrackingTier {
+    ACCESSIBILITY,
+    FALLBACK
+}
+
 /**
  * Core reel counting & session manager mirroring am.p0 in the decompiled APK.
  *
@@ -67,10 +72,12 @@ class ReelsScrollManager(
 
     private var activeAppId: String? = null
     private var activeVideoId: String? = null
+    private var activeKey: String? = null
     private var activeStartMs: Long? = null
     private var activeCounted: Boolean = false
     private var activeEventId: Long? = null
     private var activeRecordedDwellMs: Long = 0L
+    private var activeOwner: TrackingTier? = null
     private var dwellTimerJob: Job? = null
 
     private val seenVideos = LinkedHashMap<String, Long>()
@@ -87,9 +94,16 @@ class ReelsScrollManager(
      * Called when a platform detector identifies a reel on screen.
      * Returns true if this is a brand-new (non-duplicate) reel that started tracking.
      */
-    suspend fun onReelSeen(videoId: String, appId: String): Boolean = mutex.withLock {
+    suspend fun onReelSeen(
+        videoId: String,
+        appId: String,
+        owner: TrackingTier? = null
+    ): Boolean = mutex.withLock {
         val now = clockMs()
         val key = "$appId|$videoId"
+        if (owner != null) {
+            activeOwner = owner
+        }
 
         // Same reel currently being tracked -> keep existing dwell timer running
         if (activeAppId == appId && activeVideoId == videoId) {
@@ -102,6 +116,7 @@ class ReelsScrollManager(
             finalizeActiveReelLocked(now)
             activeAppId = appId
             activeVideoId = videoId
+            activeKey = key
             activeStartMs = null
             activeCounted = true
             activeEventId = null
@@ -115,12 +130,12 @@ class ReelsScrollManager(
 
         activeAppId = appId
         activeVideoId = videoId
+        activeKey = key
         activeStartMs = now
         activeCounted = false
         activeEventId = null
         activeRecordedDwellMs = 0L
 
-        seenVideos[key] = now
         if (sessionStartMs == null) {
             sessionStartMs = now
         }
@@ -139,7 +154,28 @@ class ReelsScrollManager(
      * Called when the user leaves a supported reel app or turns the screen off.
      */
     suspend fun endSession(): SessionSummary? = mutex.withLock {
-        val now = clockMs()
+        endSessionLocked(clockMs())
+    }
+
+    suspend fun endSessionIfOwned(owner: TrackingTier): SessionSummary? = mutex.withLock {
+        if (activeOwner != null && activeOwner != owner) {
+            return@withLock null
+        }
+        val summary = endSessionLocked(clockMs())
+        if (activeOwner == owner) {
+            activeOwner = null
+        }
+        summary
+    }
+
+    suspend fun clearCallbacksIfOwned(owner: TrackingTier): Unit = mutex.withLock {
+        if (activeOwner == null || activeOwner == owner) {
+            onReelCounted = null
+            onSessionEnded = null
+        }
+    }
+
+    private suspend fun endSessionLocked(now: Long): SessionSummary? {
         finalizeActiveReelLocked(now)
 
         val startMs = sessionStartMs
@@ -164,7 +200,11 @@ class ReelsScrollManager(
         if (summary != null) {
             onSessionEnded?.invoke(summary)
         }
-        summary
+        return summary
+    }
+
+    suspend fun claimOwnership(tier: TrackingTier): Unit = mutex.withLock {
+        activeOwner = tier
     }
 
     suspend fun hasActiveSession(): Boolean = mutex.withLock {
@@ -185,6 +225,7 @@ class ReelsScrollManager(
                 eventTimestampMs = startMs,
                 initialDwellMs = dwell
             )
+            activeKey?.let { seenVideos[it] = now }
             activeCounted = true
             activeEventId = eventId
             activeRecordedDwellMs = dwell
@@ -197,6 +238,7 @@ class ReelsScrollManager(
         dwellTimerJob = null
 
         val appId = activeAppId
+        val key = activeKey
         val startMs = activeStartMs
         val wasCounted = activeCounted
         val eventId = activeEventId
@@ -204,6 +246,7 @@ class ReelsScrollManager(
 
         activeAppId = null
         activeVideoId = null
+        activeKey = null
         activeStartMs = null
         activeCounted = false
         activeEventId = null
@@ -226,6 +269,9 @@ class ReelsScrollManager(
                 eventTimestampMs = startMs,
                 initialDwellMs = finalDwell
             )
+            if (key != null) {
+                seenVideos[key] = now
+            }
             recordCountSideEffectsLocked(appId, now)
         }
     }

@@ -43,12 +43,27 @@ class FloatingBubbleController @Inject constructor(
                 putExtra(ReelsCounterFloatingService.EXTRA_INITIAL_COUNT, initialCount)
             }
         }
-        return runCatching {
+        val fgsStarted = runCatching {
             ContextCompat.startForegroundService(context, intent)
             true
         }.onFailure { err ->
-            Log.w(TAG, "Failed to start floating bubble service: ${err.message}")
+            Log.w(TAG, "Failed to start floating bubble foreground service: ${err.message}")
         }.getOrDefault(false)
+        if (fgsStarted) return true
+
+        if (accessibilityWindowManager != null) {
+            val fallbackIntent = Intent(intent).putExtra(
+                ReelsCounterFloatingService.EXTRA_SKIP_FOREGROUND,
+                true
+            )
+            return runCatching {
+                context.startService(fallbackIntent)
+                true
+            }.onFailure { err ->
+                Log.w(TAG, "Failed to start floating bubble fallback service: ${err.message}")
+            }.getOrDefault(false)
+        }
+        return false
     }
 
     fun hide(context: Context) {

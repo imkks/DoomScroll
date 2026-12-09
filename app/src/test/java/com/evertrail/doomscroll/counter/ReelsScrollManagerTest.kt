@@ -128,4 +128,62 @@ class ReelsScrollManagerTest {
         assertThat(trackedAgain).isFalse()
         assertThat(recorder.events).hasSize(2)
     }
+
+    @Test
+    fun quickSwipeUnder750ms_revisitedAndWatched_stillCountsOnce() = runTest {
+        val recorder = FakeRecorder()
+        val manager = ReelsScrollManager(
+            recorder = recorder,
+            audioStateProvider = fakeAudio,
+            scope = this,
+            clockMs = { testScheduler.currentTime }
+        )
+
+        manager.onReelSeen("ig_preview", TargetApps.INSTAGRAM)
+        advanceTimeBy(300L)
+        runCurrent()
+
+        // Swipe away before 750ms -> not counted yet
+        manager.onReelSeen("ig_second", TargetApps.INSTAGRAM)
+        advanceTimeBy(800L)
+        runCurrent()
+        assertThat(recorder.events).hasSize(1)
+
+        // Scroll back to ig_preview and watch >= 750ms -> should count once
+        assertThat(manager.onReelSeen("ig_preview", TargetApps.INSTAGRAM)).isTrue()
+        advanceTimeBy(800L)
+        runCurrent()
+        assertThat(recorder.events).hasSize(2)
+
+        // Third revisit within TTL must not double-count
+        assertThat(manager.onReelSeen("ig_second", TargetApps.INSTAGRAM)).isFalse()
+        assertThat(manager.onReelSeen("ig_preview", TargetApps.INSTAGRAM)).isFalse()
+        assertThat(recorder.events).hasSize(2)
+    }
+
+    @Test
+    fun tierHandoff_outgoingTierOnDestroyDoesNotEndIncomingSession() = runTest {
+        val recorder = FakeRecorder()
+        val manager = ReelsScrollManager(
+            recorder = recorder,
+            audioStateProvider = fakeAudio,
+            scope = this,
+            clockMs = { testScheduler.currentTime }
+        )
+
+        manager.claimOwnership(TrackingTier.ACCESSIBILITY)
+        manager.onReelSeen("ig_live", TargetApps.INSTAGRAM, owner = TrackingTier.ACCESSIBILITY)
+        advanceTimeBy(800L)
+        runCurrent()
+
+        // Stale Fallback onDestroy ends session for FALLBACK -> must be ignored while ACCESSIBILITY owns session
+        val staleSummary = manager.endSessionIfOwned(TrackingTier.FALLBACK)
+        assertThat(staleSummary).isNull()
+        assertThat(manager.hasActiveSession()).isTrue()
+
+        // Owner ending session works cleanly
+        val a11ySummary = manager.endSessionIfOwned(TrackingTier.ACCESSIBILITY)
+        assertThat(a11ySummary?.totalReels).isEqualTo(1)
+        assertThat(manager.hasActiveSession()).isFalse()
+    }
 }

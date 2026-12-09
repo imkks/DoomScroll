@@ -27,6 +27,7 @@ import com.evertrail.doomscroll.blocking.MediaSilencer
 import com.evertrail.doomscroll.bubble.FloatingBubbleController
 import com.evertrail.doomscroll.core.config.BlockingDefaults
 import com.evertrail.doomscroll.core.config.DetectorRulesStore
+import com.evertrail.doomscroll.counter.fallback.FallbackReelsCounterService
 import com.evertrail.doomscroll.counter.fallback.FallbackTierController
 import com.evertrail.doomscroll.detector.BrowserReelsDetector
 import com.evertrail.doomscroll.detector.FacebookReelsDetector
@@ -140,6 +141,9 @@ class ReelsAccessibilityService : AccessibilityService() {
 
         registerScreenReceiver()
         startActionCollector()
+        serviceScope.launch {
+            reelsScrollManager.claimOwnership(TrackingTier.ACCESSIBILITY)
+        }
         reelsScrollManager.onReelCounted = { appId, _ ->
             widgetUpdater.refreshAsync()
             serviceScope.launch {
@@ -184,7 +188,7 @@ class ReelsAccessibilityService : AccessibilityService() {
         if (event == null || !_isConnected.value || !isScreenInteractive) return
         val pkg = event.packageName?.toString() ?: return
 
-        if (pkg in TargetApps.IGNORED_SYSTEM_PACKAGES) return
+        if (TargetApps.isIgnoredSystemOrOverlayPackage(pkg)) return
 
         // If a lock screen is visible and YouTube tries to play in a floating PiP mini-window,
         // immediately re-silence audio focus so PiP cannot play over the lock screen.
@@ -198,9 +202,21 @@ class ReelsAccessibilityService : AccessibilityService() {
         _foregroundPackage.value = pkg
 
         if (pkg in TargetApps.ALL_MONITORED_PACKAGES) {
+            if (lastTargetPackage != null && lastTargetPackage != pkg) {
+                instagramDetector.reset()
+                lastVotedVideoId = null
+            }
             lastTargetPackage = pkg
             targetEventChannel.trySend(pkg)
-        } else if (lastTargetPackage != null && pkg != packageName) {
+        } else if (lastTargetPackage != null &&
+            pkg != packageName &&
+            event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        ) {
+            // Ignore floating overlay updates (e.g. screen recorder timer pills) when a monitored app is still active
+            val activeRootPkg = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull()
+            if (activeRootPkg != null && activeRootPkg in TargetApps.ALL_MONITORED_PACKAGES) {
+                return
+            }
             // User switched away from a tracked short-form video app
             lastTargetPackage = null
             instagramDetector.reset()
@@ -228,13 +244,16 @@ class ReelsAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         _isConnected.value = false
         floatingBubbleController.accessibilityWindowManager = null
-        reelsScrollManager.onReelCounted = null
-        floatingBubbleController.hide(this)
+        if (!FallbackReelsCounterService.isRunning.value) {
+            floatingBubbleController.hide(this)
+        }
         unregisterScreenReceiver()
         serviceScope.launch {
-            reelsScrollManager.endSession()
+            reelsScrollManager.clearCallbacksIfOwned(TrackingTier.ACCESSIBILITY)
+            reelsScrollManager.endSessionIfOwned(TrackingTier.ACCESSIBILITY)
+        }.invokeOnCompletion {
+            serviceScope.cancel()
         }
-        serviceScope.cancel()
         super.onDestroy()
     }
 
@@ -258,6 +277,10 @@ class ReelsAccessibilityService : AccessibilityService() {
 
     private suspend fun inspectCurrentWindow(pkg: String) {
         val root = rootInActiveWindow ?: return
+        val rootPkg = root.packageName?.toString()
+        if (rootPkg != null && rootPkg != pkg) {
+            return
+        }
         val screenWidthPx = resources.displayMetrics.widthPixels
 
         val detection = when {
@@ -312,7 +335,11 @@ class ReelsAccessibilityService : AccessibilityService() {
                 context = this,
                 initialCount = reelsScrollManager.liveState.value.todayReelCount
             )
-            reelsScrollManager.onReelSeen(videoId = videoId, appId = logicalAppId)
+            reelsScrollManager.onReelSeen(
+                videoId = videoId,
+                appId = logicalAppId,
+                owner = TrackingTier.ACCESSIBILITY
+            )
         } else if (!detection.isDetected && reelsScrollManager.hasActiveSession()) {
             // Still in app/browser (e.g., YouTube Home, IG Feed, or normal web page), no longer on Reels/Shorts
             instagramDetector.reset()

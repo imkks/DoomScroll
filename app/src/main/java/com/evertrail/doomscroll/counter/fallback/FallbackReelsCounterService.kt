@@ -20,18 +20,20 @@ import androidx.core.content.ContextCompat
 import com.evertrail.doomscroll.DoomScrollApplication
 import com.evertrail.doomscroll.MainActivity
 import com.evertrail.doomscroll.R
-import com.evertrail.doomscroll.core.config.NotificationIds
-import com.evertrail.doomscroll.core.notification.MascotNotificationHelper
-import com.evertrail.doomscroll.ui.components.MascotMood
 import com.evertrail.doomscroll.blocking.BlockEngine
 import com.evertrail.doomscroll.blocking.BlockOverlayLauncher
 import com.evertrail.doomscroll.bubble.FloatingBubbleController
+import com.evertrail.doomscroll.core.config.NotificationIds
+import com.evertrail.doomscroll.core.notification.MascotNotificationHelper
+import com.evertrail.doomscroll.core.worker.PermissionHealthWorker
 import com.evertrail.doomscroll.counter.ReelsAccessibilityService
 import com.evertrail.doomscroll.counter.ReelsScrollManager
+import com.evertrail.doomscroll.counter.TrackingTier
 import com.evertrail.doomscroll.engagement.PaceNudgeEvaluator
 import com.evertrail.doomscroll.lock.D1LockController
 import com.evertrail.doomscroll.lock.D1LockDecision
 import com.evertrail.doomscroll.lock.D1LockOverlayLauncher
+import com.evertrail.doomscroll.ui.components.MascotMood
 import com.evertrail.doomscroll.widget.WidgetUpdater
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
@@ -48,9 +50,107 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
+ * Pure state machine correlating audio playback configuration transitions and swipe motion
+ * inside a foreground target app without leaking across sessions or double-counting.
+ */
+internal class FallbackSignalTracker(
+    private val reusedPlayerGapMs: Long = REUSED_PLAYER_GAP_MS,
+    private val recentMediaWindowMs: Long = RECENT_MEDIA_WINDOW_MS,
+    private val motionAfterAudioCooldownMs: Long = MOTION_AFTER_AUDIO_COOLDOWN_MS
+) {
+    private val seenPiids = LinkedHashSet<String>()
+    private val activeStartedPiids = LinkedHashSet<String>()
+    private val stoppedPiidAtMs = LinkedHashMap<String, Long>()
+    private val piidRestartEpochs = LinkedHashMap<String, Int>()
+
+    private var targetMediaPlaying = false
+    private var lastMediaActiveAtMs = 0L
+    private var lastAudioTriggerAtMs = 0L
+    private var motionSeq = 0L
+
+    @Synchronized
+    fun onPlaybackSnapshot(
+        targetApp: String,
+        result: PlaybackInspectionResult,
+        nowMs: Long
+    ): List<String> {
+        targetMediaPlaying = result.anyTargetMediaStarted
+        if (result.anyTargetMediaStarted) {
+            lastMediaActiveAtMs = nowMs
+        }
+
+        for (previousPiid in activeStartedPiids) {
+            if (previousPiid !in result.unmutedStartedPiids) {
+                if (previousPiid in result.pausedTargetPiids) {
+                    stoppedPiidAtMs.remove(previousPiid)
+                } else {
+                    stoppedPiidAtMs.putIfAbsent(previousPiid, nowMs)
+                }
+            }
+        }
+
+        val emitted = ArrayList<String>()
+        for (piid in result.unmutedStartedPiids) {
+            if (piid !in activeStartedPiids) {
+                if (seenPiids.add(piid)) {
+                    emitted.add("audio_${targetApp}_$piid")
+                } else {
+                    val stoppedAt = stoppedPiidAtMs[piid]
+                    if (stoppedAt != null && (nowMs - stoppedAt) >= reusedPlayerGapMs) {
+                        val nextEpoch = (piidRestartEpochs[piid] ?: 0) + 1
+                        piidRestartEpochs[piid] = nextEpoch
+                        emitted.add("audio_${targetApp}_${piid}_r$nextEpoch")
+                    }
+                }
+            }
+            stoppedPiidAtMs.remove(piid)
+        }
+
+        activeStartedPiids.clear()
+        activeStartedPiids.addAll(result.unmutedStartedPiids)
+
+        if (emitted.isNotEmpty()) {
+            lastAudioTriggerAtMs = nowMs
+        }
+        return emitted
+    }
+
+    @Synchronized
+    fun onMotionSwipe(targetApp: String, swipeTsMs: Long): String? {
+        val mediaRecentlyActive = targetMediaPlaying ||
+            (lastMediaActiveAtMs > 0L && (swipeTsMs - lastMediaActiveAtMs) <= recentMediaWindowMs)
+        if (!mediaRecentlyActive) return null
+
+        if (lastAudioTriggerAtMs > 0L && (swipeTsMs - lastAudioTriggerAtMs) < motionAfterAudioCooldownMs) {
+            return null
+        }
+
+        motionSeq += 1
+        return "motion_${targetApp}_$motionSeq"
+    }
+
+    @Synchronized
+    fun reset() {
+        seenPiids.clear()
+        activeStartedPiids.clear()
+        stoppedPiidAtMs.clear()
+        piidRestartEpochs.clear()
+        targetMediaPlaying = false
+        lastMediaActiveAtMs = 0L
+        lastAudioTriggerAtMs = 0L
+    }
+
+    companion object {
+        const val REUSED_PLAYER_GAP_MS = 1_500L
+        const val RECENT_MEDIA_WINDOW_MS = 5_000L
+        const val MOTION_AFTER_AUDIO_COOLDOWN_MS = 3_000L
+    }
+}
+
+/**
  * Fallback foreground service mirroring com.brainrot.android.feature_fallback_counter.FallbackReelsCounterService.
  * Estimates reels from foreground UsageStats sessions + AudioPlaybackConfiguration piid changes
- * + gyroscope motion swipes when AccessibilityService is unavailable.
+ * + filtered gyroscope swipe impulses when AccessibilityService is unavailable.
  */
 @AndroidEntryPoint
 class FallbackReelsCounterService : Service() {
@@ -88,6 +188,7 @@ class FallbackReelsCounterService : Service() {
     private var pollingJob: Job? = null
     private var screenReceiver: BroadcastReceiver? = null
     private var audioCallbackRegistered = false
+    private val uidCache = LinkedHashMap<String, Int?>()
 
     @Volatile
     private var isScreenInteractive = true
@@ -95,24 +196,14 @@ class FallbackReelsCounterService : Service() {
     @Volatile
     private var currentTargetApp: String? = null
 
-    private val seenPiidsLock = Any()
-    private val seenPiids = LinkedHashSet<String>()
+    private val signalTracker = FallbackSignalTracker()
 
     private val audioPlaybackCallback: AudioManager.AudioPlaybackCallback by lazy {
         object : AudioManager.AudioPlaybackCallback() {
             override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) {
                 val targetApp = currentTargetApp ?: return
                 if (!isScreenInteractive || ReelsAccessibilityService.isConnected.value) return
-
-                val activePiids = AudioPlaybackReelExtractor.extractUnmutedPiids(configs)
-                val newPiids = synchronized(seenPiidsLock) {
-                    activePiids.filter { seenPiids.add(it) }
-                }
-                for (piid in newPiids) {
-                    serviceScope.launch {
-                        handleFallbackReelDetected(targetApp, "audio_${targetApp}_$piid")
-                    }
-                }
+                processPlaybackConfigs(targetApp, configs)
             }
         }
     }
@@ -122,23 +213,21 @@ class FallbackReelsCounterService : Service() {
     override fun onCreate() {
         super.onCreate()
         audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-        motionSwipeCounter = MotionSwipeCounter(context = this) { swipeTs ->
+        motionSwipeCounter = MotionSwipeCounter(
+            context = this,
+            magnitudeThreshold = MOTION_SWIPE_THRESHOLD_RAD_S,
+            debounceMs = MOTION_SWIPE_DEBOUNCE_MS
+        ) { swipeTs ->
             val targetApp = currentTargetApp ?: return@MotionSwipeCounter
             if (!isScreenInteractive || ReelsAccessibilityService.isConnected.value) return@MotionSwipeCounter
-            // Motion-assisted swipe fallback when audio stays on a single piid
+            val videoId = signalTracker.onMotionSwipe(targetApp, swipeTs) ?: return@MotionSwipeCounter
             serviceScope.launch {
-                val bucket = swipeTs / MOTION_BUCKET_MS
-                handleFallbackReelDetected(targetApp, "motion_${targetApp}_$bucket")
+                handleFallbackReelDetected(targetApp, videoId)
             }
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP || ReelsAccessibilityService.isConnected.value) {
-            stopSelf()
-            return START_NOT_STICKY
-        }
-
         val notification = buildNotification()
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -155,10 +244,16 @@ class FallbackReelsCounterService : Service() {
                 e is ForegroundServiceStartNotAllowedException
             ) {
                 Log.w(TAG, "Fallback foreground promotion deferred by Android")
+                runCatching { PermissionHealthWorker.triggerImmediateCheck(this) }
                 stopSelf()
                 return START_NOT_STICKY
             }
             throw e
+        }
+
+        if (intent?.action == ACTION_STOP || ReelsAccessibilityService.isConnected.value) {
+            stopSelf()
+            return START_NOT_STICKY
         }
 
         _isRunning.value = true
@@ -172,6 +267,9 @@ class FallbackReelsCounterService : Service() {
             registerAudioAndMotion()
         }
 
+        serviceScope.launch {
+            reelsScrollManager.claimOwnership(TrackingTier.FALLBACK)
+        }
         reelsScrollManager.onReelCounted = { appId, _ ->
             widgetUpdater.refreshAsync()
             serviceScope.launch {
@@ -199,9 +297,15 @@ class FallbackReelsCounterService : Service() {
         unregisterAudioAndMotion()
         unregisterScreenReceiver()
         pollingJob?.cancel()
-        floatingBubbleController.hide(this)
-        serviceScope.launch { reelsScrollManager.endSession() }
-        serviceScope.cancel()
+        if (!ReelsAccessibilityService.isConnected.value) {
+            floatingBubbleController.hide(this)
+        }
+        serviceScope.launch {
+            reelsScrollManager.clearCallbacksIfOwned(TrackingTier.FALLBACK)
+            reelsScrollManager.endSessionIfOwned(TrackingTier.FALLBACK)
+        }.invokeOnCompletion {
+            serviceScope.cancel()
+        }
         super.onDestroy()
     }
 
@@ -214,13 +318,20 @@ class FallbackReelsCounterService : Service() {
                     stopSelf()
                     break
                 }
+
                 if (isScreenInteractive) {
                     val fgTarget = sessionDetector.pollForegroundTargetApp()
-                    if (fgTarget != null) {
-                        currentTargetApp = fgTarget
+                    if (fgTarget != currentTargetApp) {
+                        if (currentTargetApp != null) {
+                            handleLeftTargetApp()
+                        }
+                        if (fgTarget != null) {
+                            currentTargetApp = fgTarget
+                            enforceLocksIfNeeded(fgTarget)
+                            seedActivePlayback(fgTarget)
+                        }
+                    } else if (fgTarget != null) {
                         enforceLocksIfNeeded(fgTarget)
-                    } else if (currentTargetApp != null) {
-                        handleLeftTargetApp()
                     }
                 }
                 delay(POLL_INTERVAL_MS)
@@ -228,13 +339,53 @@ class FallbackReelsCounterService : Service() {
         }
     }
 
+    private fun seedActivePlayback(targetApp: String) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val configs = runCatching { audioManager?.activePlaybackConfigurations.orEmpty() }.getOrNull()
+            ?: return
+        processPlaybackConfigs(targetApp, configs)
+    }
+
+    private fun processPlaybackConfigs(
+        targetApp: String,
+        configs: List<AudioPlaybackConfiguration>
+    ) {
+        val targetUid = resolveTargetUid(targetApp)
+        val snapshot = AudioPlaybackReelExtractor.inspectPlayback(configs, targetUid)
+        val emitted = signalTracker.onPlaybackSnapshot(
+            targetApp = targetApp,
+            result = snapshot,
+            nowMs = System.currentTimeMillis()
+        )
+        for (videoId in emitted) {
+            serviceScope.launch {
+                handleFallbackReelDetected(targetApp, videoId)
+            }
+        }
+    }
+
+    private fun resolveTargetUid(packageName: String): Int? = synchronized(uidCache) {
+        if (uidCache.containsKey(packageName)) return uidCache[packageName]
+        val uid = runCatching {
+            @Suppress("DEPRECATION")
+            packageManager.getApplicationInfo(packageName, 0).uid
+        }.getOrNull()
+        uidCache[packageName] = uid
+        uid
+    }
+
     private suspend fun handleFallbackReelDetected(appId: String, videoId: String) {
+        if (ReelsAccessibilityService.isConnected.value) return
         if (enforceLocksIfNeeded(appId)) return
         floatingBubbleController.showIfEligible(
             context = this,
             initialCount = reelsScrollManager.liveState.value.todayReelCount
         )
-        reelsScrollManager.onReelSeen(videoId = videoId, appId = appId)
+        reelsScrollManager.onReelSeen(
+            videoId = videoId,
+            appId = appId,
+            owner = TrackingTier.FALLBACK
+        )
     }
 
     private suspend fun enforceLocksIfNeeded(appId: String): Boolean {
@@ -260,9 +411,11 @@ class FallbackReelsCounterService : Service() {
 
     private suspend fun handleLeftTargetApp() {
         currentTargetApp = null
-        synchronized(seenPiidsLock) { seenPiids.clear() }
-        reelsScrollManager.endSession()
-        floatingBubbleController.hide(this)
+        signalTracker.reset()
+        reelsScrollManager.endSessionIfOwned(TrackingTier.FALLBACK)
+        if (!ReelsAccessibilityService.isConnected.value) {
+            floatingBubbleController.hide(this)
+        }
     }
 
     private fun registerAudioAndMotion() {
@@ -326,6 +479,9 @@ class FallbackReelsCounterService : Service() {
             .setSmallIcon(R.drawable.ic_stat_mascot)
             .setLargeIcon(MascotNotificationHelper.largeIconForMood(this, MascotMood.FRESH))
             .setColor(MascotNotificationHelper.accentArgb(MascotMood.FRESH))
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setOngoing(true)
             .setSilent(true)
             .setContentIntent(pendingIntent)
@@ -335,8 +491,9 @@ class FallbackReelsCounterService : Service() {
     companion object {
         private const val TAG = "FallbackCounter"
         private const val NOTIFICATION_ID = NotificationIds.FALLBACK_COUNTER_FGS
-        private const val POLL_INTERVAL_MS = 1_500L
-        private const val MOTION_BUCKET_MS = 4_000L
+        private const val POLL_INTERVAL_MS = 1_000L
+        private const val MOTION_SWIPE_THRESHOLD_RAD_S = 1.0
+        private const val MOTION_SWIPE_DEBOUNCE_MS = 3_000L
         const val ACTION_STOP = "com.evertrail.doomscroll.fallback.STOP"
 
         private val _isRunning = MutableStateFlow(false)

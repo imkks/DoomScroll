@@ -1,5 +1,6 @@
 package com.evertrail.doomscroll.bubble
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
@@ -7,6 +8,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.Outline
@@ -29,6 +31,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.evertrail.doomscroll.DoomScrollApplication
 import com.evertrail.doomscroll.MainActivity
 import com.evertrail.doomscroll.R
@@ -161,25 +164,36 @@ class ReelsCounterFloatingService : Service() {
         val initialMood = MascotMood.resolve(initialCount, initialLimit)
         latestMood = initialMood
         val notification = buildForegroundNotification(initialCount, initialMood)
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(
-                    NOTIFICATION_ID,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-                )
-            } else {
-                startForeground(NOTIFICATION_ID, notification)
+        val skipForeground = intent?.getBooleanExtra(EXTRA_SKIP_FOREGROUND, false) == true
+        if (skipForeground) {
+            postNotificationIfAllowed(notification)
+        } else {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    startForeground(
+                        NOTIFICATION_ID,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                    )
+                } else {
+                    startForeground(NOTIFICATION_ID, notification)
+                }
+            } catch (e: Exception) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    e is ForegroundServiceStartNotAllowedException
+                ) {
+                    if (floatingBubbleController.accessibilityWindowManager != null) {
+                        Log.w(TAG, "Foreground promotion deferred by Android; continuing with Accessibility overlay")
+                        postNotificationIfAllowed(notification)
+                    } else {
+                        Log.w(TAG, "Foreground promotion deferred by Android")
+                        stopSelf()
+                        return START_NOT_STICKY
+                    }
+                } else {
+                    throw e
+                }
             }
-        } catch (e: Exception) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                e is ForegroundServiceStartNotAllowedException
-            ) {
-                Log.w(TAG, "Foreground promotion deferred by Android")
-                stopSelf()
-                return START_NOT_STICKY
-            }
-            throw e
         }
 
         _isRunning.value = true
@@ -201,6 +215,9 @@ class ReelsCounterFloatingService : Service() {
         autoCollapseJob?.cancel()
         milestoneJob?.cancel()
         detachBubbleView()
+        runCatching {
+            getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
+        }
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -231,8 +248,7 @@ class ReelsCounterFloatingService : Service() {
                 val progress = todayCount.toFloat() / limitRef.coerceAtLeast(1).toFloat()
                 updatePillAppearance(todayCount, mood, progress)
 
-                val nm = getSystemService(NotificationManager::class.java)
-                nm?.notify(NOTIFICATION_ID, buildForegroundNotification(todayCount, mood))
+                postNotificationIfAllowed(buildForegroundNotification(todayCount, mood))
 
                 if (countChanged) {
                     maybeLaunchMilestone(todayCount, watchMin, mood)
@@ -806,6 +822,18 @@ class ReelsCounterFloatingService : Service() {
         layoutParams = null
     }
 
+    private fun postNotificationIfAllowed(notification: Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        runCatching {
+            getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification)
+        }
+    }
+
     private fun buildForegroundNotification(count: Int, mood: MascotMood): Notification {
         val openAppIntent = Intent(this, MainActivity::class.java)
         val pendingIntent = PendingIntent.getActivity(
@@ -825,6 +853,9 @@ class ReelsCounterFloatingService : Service() {
             .setSmallIcon(R.drawable.ic_stat_mascot)
             .setLargeIcon(MascotNotificationHelper.largeIconForMood(this, mood))
             .setColor(MascotNotificationHelper.accentArgb(mood))
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setOngoing(true)
             .setSilent(true)
             .setContentIntent(pendingIntent)
@@ -844,6 +875,7 @@ class ReelsCounterFloatingService : Service() {
         private const val RECEIPT_AUTO_COLLAPSE_MS = 11_000L
         private const val MANUAL_MENU_AUTO_COLLAPSE_MS = 6_000L
         const val EXTRA_INITIAL_COUNT = "extra_initial_count"
+        const val EXTRA_SKIP_FOREGROUND = "extra_skip_foreground"
         const val ACTION_STOP = "com.evertrail.doomscroll.bubble.STOP"
 
         private val _isRunning = MutableStateFlow(false)

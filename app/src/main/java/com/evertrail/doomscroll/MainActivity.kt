@@ -2,6 +2,7 @@ package com.evertrail.doomscroll
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -9,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -110,8 +112,33 @@ private fun DoomScrollApp(
 
     val runtimePermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
-    ) {
+    ) { granted ->
         viewModel.refreshPermissions()
+        if (!granted) {
+            runCatching {
+                context.startActivity(viewModel.permissionChecker.notificationSettingsIntent())
+            }
+        }
+    }
+
+    val requestNotificationsPermission: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val hasRuntimeGrant = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (hasRuntimeGrant) {
+                runCatching {
+                    context.startActivity(viewModel.permissionChecker.notificationSettingsIntent())
+                }
+            } else {
+                runtimePermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        } else {
+            runCatching {
+                context.startActivity(viewModel.permissionChecker.notificationSettingsIntent())
+            }
+        }
     }
 
     if (!onboardingCompleted) {
@@ -121,11 +148,7 @@ private fun DoomScrollApp(
             onGrantOverlay = {
                 context.startActivity(viewModel.permissionChecker.overlaySettingsIntent())
             },
-            onGrantNotifications = {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    runtimePermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
-            },
+            onGrantNotifications = requestNotificationsPermission,
             onComplete = viewModel::completeOnboarding
         )
     } else {

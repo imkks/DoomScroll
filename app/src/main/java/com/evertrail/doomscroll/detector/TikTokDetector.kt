@@ -24,12 +24,12 @@ class TikTokDetector(
             .orEmpty()
             .any { it.isVisibleToUser }
 
-        val author = visibleText(root, "$packageName${tt.titleSuffix}")
+        val rawAuthor = visibleText(root, "$packageName${tt.titleSuffix}")
             ?: visibleContentDescription(root, "$packageName${tt.titleSuffix}")
-        val caption = visibleText(root, "$packageName${tt.descSuffix}")
+        val rawCaption = visibleText(root, "$packageName${tt.descSuffix}")
             ?: visibleContentDescription(root, "$packageName${tt.descSuffix}")
 
-        if (!hasRootView && author == null && caption == null) {
+        if (!hasRootView && rawAuthor == null && rawCaption == null) {
             val parser = parserFactory(screenWidthPx)
             val tree = parser.parse(root)
             if (!parser.hasVerticalActionRail(tree, keywords = rules.keywords.actionKeywords)) {
@@ -37,13 +37,14 @@ class TikTokDetector(
             }
         }
 
-        val isAd = DetectionKeywords.containsAdLabel(caption, rules.keywords) ||
-            DetectionKeywords.containsAdLabel(author, rules.keywords)
+        val isAd = DetectionKeywords.containsAdLabel(rawCaption, rules.keywords) ||
+            DetectionKeywords.containsAdLabel(rawAuthor, rules.keywords)
+        val author = rawAuthor?.let(DetectorTextSanitizer::normalizeCaption)
+            ?.takeIf { it.isNotEmpty() && !DetectorTextSanitizer.isVolatileMetricOrTimer(it) }
+        val caption = rawCaption?.let(DetectorTextSanitizer::normalizeCaption)
+            ?.takeIf { it.isNotEmpty() && !DetectorTextSanitizer.isVolatileMetricOrTimer(it) }
         val rawSig = listOfNotNull(author, caption?.take(30)).joinToString("_").trim()
-        val videoId = rawSig.takeIf { it.isNotEmpty() }?.let {
-            val prefix = if (isAd) "tt_ad" else "tt"
-            "${prefix}_${it.take(40)}"
-        }
+        val videoId = rawSig.takeIf { it.isNotEmpty() }?.let { "tt_${it.take(40)}" }
 
         return DetectionData(
             isDetected = true,

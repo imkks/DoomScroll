@@ -12,6 +12,8 @@ import androidx.core.content.ContextCompat
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -65,13 +67,21 @@ class PermissionHealthWorker @AssistedInject constructor(
         val a11yConnected = ReelsAccessibilityService.isConnected.value
         val status = PermissionHealthEvaluator.evaluate(snapshot, a11yConnected)
 
-        fallbackTierController.syncTierState(applicationContext, a11yConnected)
+        val fallbackActive = fallbackTierController.syncTierState(
+            context = applicationContext,
+            accessibilityConnected = a11yConnected,
+            scheduleHealthCheckOnFailure = false
+        )
 
         val blockingEnabled = blockingRepository.getConfig().isBlockEnabled
+        val fallbackBlocked = status == PermissionHealthStatus.FALLBACK_ONLY &&
+            fallbackTierController.shouldRunFallback(a11yConnected) &&
+            !fallbackActive
         if (status == PermissionHealthStatus.NO_TRACKING_PERMISSION ||
+            fallbackBlocked ||
             (blockingEnabled && status != PermissionHealthStatus.HEALTHY)
         ) {
-            postHealthAlert(status)
+            postHealthAlert(status, fallbackBlocked)
         } else {
             val manager = applicationContext.getSystemService(NotificationManager::class.java)
             manager?.cancel(HEALTH_NOTIFICATION_ID)
@@ -79,7 +89,10 @@ class PermissionHealthWorker @AssistedInject constructor(
         return Result.success()
     }
 
-    private fun postHealthAlert(status: PermissionHealthStatus) {
+    private fun postHealthAlert(
+        status: PermissionHealthStatus,
+        fallbackBlocked: Boolean = false
+    ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(
                 applicationContext,
@@ -99,12 +112,14 @@ class PermissionHealthWorker @AssistedInject constructor(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val message = when (status) {
-            PermissionHealthStatus.NO_TRACKING_PERMISSION ->
+        val message = when {
+            status == PermissionHealthStatus.NO_TRACKING_PERMISSION ->
                 "Your shield is completely off. Tap to re-arm it."
-            PermissionHealthStatus.FALLBACK_ONLY ->
+            fallbackBlocked ->
+                "Backup reel counter was paused by Android. Tap to resume tracking."
+            status == PermissionHealthStatus.FALLBACK_ONLY ->
                 "Android paused your shield. Tap to restore full blocking."
-            PermissionHealthStatus.HEALTHY -> return
+            else -> return
         }
 
         val notification = NotificationCompat.Builder(
@@ -124,6 +139,7 @@ class PermissionHealthWorker @AssistedInject constructor(
 
     companion object {
         private const val UNIQUE_WORK_NAME = "doomscroll_permission_health"
+        private const val IMMEDIATE_WORK_NAME = "doomscroll_permission_health_immediate"
         private const val HEALTH_NOTIFICATION_ID = NotificationIds.PERMISSION_HEALTH
 
         fun schedule(context: Context) {
@@ -133,6 +149,15 @@ class PermissionHealthWorker @AssistedInject constructor(
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 UNIQUE_WORK_NAME,
                 ExistingPeriodicWorkPolicy.KEEP,
+                request
+            )
+        }
+
+        fun triggerImmediateCheck(context: Context) {
+            val request = OneTimeWorkRequestBuilder<PermissionHealthWorker>().build()
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                IMMEDIATE_WORK_NAME,
+                ExistingWorkPolicy.REPLACE,
                 request
             )
         }

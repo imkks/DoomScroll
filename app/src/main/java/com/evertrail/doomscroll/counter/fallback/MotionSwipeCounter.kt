@@ -17,6 +17,10 @@ import kotlin.math.sqrt
  */
 class MotionSwipeCounter(
     private val context: Context? = null,
+    private val magnitudeThreshold: Double = MAGNITUDE_THRESHOLD,
+    private val debounceMs: Long = DEBOUNCE_MS,
+    private val burstWindowMs: Long = BURST_WINDOW_MS,
+    private val maxSpikesInWindow: Int = MAX_SPIKES_IN_WINDOW,
     private val onSwipeDetected: ((Long) -> Unit)? = null
 ) : SensorEventListener {
 
@@ -48,16 +52,16 @@ class MotionSwipeCounter(
 
     fun onGyroSample(x: Float, y: Float, z: Float, nowMs: Long): Boolean {
         val magnitude = sqrt((x * x + y * y + z * z).toDouble())
-        if (magnitude < MAGNITUDE_THRESHOLD) return false
-        if (lastSpikeMs > 0L && (nowMs - lastSpikeMs) < DEBOUNCE_MS) return false
+        if (magnitude < magnitudeThreshold) return false
+        if (lastSpikeMs > 0L && (nowMs - lastSpikeMs) < debounceMs) return false
 
         lastSpikeMs = nowMs
         recentSpikes.addLast(nowMs)
-        while (recentSpikes.isNotEmpty() && (nowMs - recentSpikes.first()) > BURST_WINDOW_MS) {
+        while (recentSpikes.isNotEmpty() && (nowMs - recentSpikes.first()) > burstWindowMs) {
             recentSpikes.removeFirst()
         }
 
-        if (recentSpikes.size > MAX_SPIKES_IN_WINDOW) {
+        if (recentSpikes.size > maxSpikesInWindow) {
             // Handling / walking noise burst -> ignore
             return false
         }

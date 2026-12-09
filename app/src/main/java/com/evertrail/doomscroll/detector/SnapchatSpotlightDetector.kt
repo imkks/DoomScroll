@@ -36,7 +36,8 @@ class SnapchatSpotlightDetector(
 
         for (node in tree.allNodes) {
             if (!node.isVisibleToUser) continue
-            val label = node.primaryLabel
+            if (DetectorTextSanitizer.isControlClass(node.className)) continue
+            val label = DetectorTextSanitizer.normalizeCaption(node.primaryLabel)
             if (label.isEmpty()) continue
             val lower = label.lowercase(Locale.ROOT)
             if (DetectionKeywords.containsAdLabel(label, rules.keywords) ||
@@ -45,7 +46,12 @@ class SnapchatSpotlightDetector(
                 isAd = true
                 continue
             }
-            if (lower in sc.chromeLabels) continue
+            if (lower in sc.chromeLabels ||
+                lower in rules.keywords.actionKeywords ||
+                DetectorTextSanitizer.isVolatileMetricOrTimer(label)
+            ) {
+                continue
+            }
             if (label.length >= 3) {
                 meaningfulLabels.add(label)
             }
@@ -57,10 +63,7 @@ class SnapchatSpotlightDetector(
             .joinToString("_")
             .take(40)
 
-        val videoId = signature.takeIf { it.isNotEmpty() }?.let {
-            val prefix = if (isAd) "sc_ad" else "sc"
-            "${prefix}_$it"
-        }
+        val videoId = signature.takeIf { it.isNotEmpty() }?.let { "sc_$it" }
 
         return DetectionData(
             isDetected = true,

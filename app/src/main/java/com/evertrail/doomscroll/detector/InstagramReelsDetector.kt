@@ -3,6 +3,7 @@ package com.evertrail.doomscroll.detector
 import android.view.accessibility.AccessibilityNodeInfo
 import com.evertrail.doomscroll.core.config.DetectorRules
 import java.util.ArrayDeque
+import java.util.Locale
 
 /**
  * Instagram Reels detector mirroring io.i (case 13) in the decompiled APK.
@@ -44,15 +45,14 @@ class InstagramReelsDetector(
             ?: return DetectionData(isDetected = true)
 
         val isAd = videoDesc.startsWith("Sponsored Reel by ") || scanForAdLabel(root, rules)
-        val descHash = videoDesc.hashCode().toString()
+        val descHash = DetectorTextSanitizer.normalizeInstagramMediaDesc(videoDesc).hashCode().toString()
 
-        val caption = extractCaption(root, ig.captionComponentIds)
+        val caption = extractCaption(root, ig.captionComponentIds, rules)
             ?: return DetectionData(isDetected = true, isAd = isAd)
-        val stable = stabilizer.update(descHash, caption)
+        val stable = stabilizer.update(descHash, caption.take(CAPTION_KEY_LEN))
             ?: return DetectionData(isDetected = true, isAd = isAd)
 
-        val prefix = if (isAd) "ig_ad" else "ig"
-        val videoId = "${prefix}_${stable.descHash}_${stable.caption.take(20)}"
+        val videoId = "ig_${stable.descHash}_${stable.caption.take(CAPTION_KEY_LEN)}"
         val author = extractAuthor(videoDesc)
 
         return DetectionData(
@@ -69,7 +69,8 @@ class InstagramReelsDetector(
 
     private fun extractCaption(
         root: AccessibilityNodeInfo,
-        captionIds: List<String>
+        captionIds: List<String>,
+        rules: DetectorRules
     ): String? {
         val captionRoot = captionIds.firstNotNullOfOrNull { viewId ->
             root.findAccessibilityNodeInfosByViewId(viewId)
@@ -79,19 +80,43 @@ class InstagramReelsDetector(
 
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(captionRoot)
-        var longest: String? = null
+        var visited = 0
+        var longestContent: String? = null
+        var longestFallback: String? = null
 
-        while (queue.isNotEmpty()) {
+        while (queue.isNotEmpty() && visited < MAX_CAPTION_SCAN_NODES) {
             val node = queue.poll() ?: continue
-            val desc = node.contentDescription?.toString()?.trim()
-            if (desc != null && desc.length > 5 && (longest == null || desc.length > longest.length)) {
-                longest = desc
+            visited++
+            if (node.isVisibleToUser) {
+                val rawDesc = node.contentDescription?.toString()
+                if (rawDesc != null) {
+                    val normalized = DetectorTextSanitizer.normalizeCaption(rawDesc)
+                    val lower = normalized.lowercase(Locale.ROOT)
+                    val isNoise = normalized.length <= 5 ||
+                        DetectorTextSanitizer.isVolatileMetricOrTimer(normalized) ||
+                        lower in rules.keywords.actionKeywords ||
+                        DetectionKeywords.containsAdLabel(normalized, rules.keywords) ||
+                        DetectionKeywords.isAdCta(normalized, rules.keywords)
+                    if (!isNoise) {
+                        if (longestFallback == null || normalized.length > longestFallback.length) {
+                            longestFallback = normalized
+                        }
+                        val looksLikeAudioMarquee = lower.startsWith("original audio") ||
+                            lower.contains(" · original audio") ||
+                            lower.startsWith("audio:")
+                        if (!looksLikeAudioMarquee &&
+                            (longestContent == null || normalized.length > longestContent.length)
+                        ) {
+                            longestContent = normalized
+                        }
+                    }
+                }
             }
             for (i in 0 until node.childCount) {
                 node.getChild(i)?.let { queue.add(it) }
             }
         }
-        return longest
+        return longestContent ?: longestFallback
     }
 
     private fun scanForAdLabel(root: AccessibilityNodeInfo, rules: DetectorRules): Boolean {
@@ -125,5 +150,7 @@ class InstagramReelsDetector(
 
     companion object {
         private const val MAX_AD_SCAN_NODES = 800
+        private const val MAX_CAPTION_SCAN_NODES = 200
+        private const val CAPTION_KEY_LEN = 20
     }
 }

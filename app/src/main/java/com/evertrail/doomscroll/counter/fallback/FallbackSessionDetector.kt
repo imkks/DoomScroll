@@ -8,41 +8,45 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
+data class ForegroundUsageEvent(
+    val packageName: String,
+    val eventType: Int,
+    val timeStampMs: Long
+)
+
 /**
- * Detects foreground target short-form video apps using UsageStatsManager when
- * AccessibilityService is disabled. Mirrors mf.d in the decompiled APK.
+ * Queries UsageStatsManager.queryEvents() to detect when a supported short-form video
+ * native app is currently in the foreground (Usage Access backup mode).
  */
 @Singleton
 class FallbackSessionDetector @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
-    private val usageStatsManager: UsageStatsManager? =
-        context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
+    private val usageStatsManager: UsageStatsManager?
+        get() = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
 
     private var lastForegroundPackage: String? = null
 
     fun pollForegroundTargetApp(nowMs: Long = System.currentTimeMillis()): String? {
         val manager = usageStatsManager ?: return null
-        val events = runCatching {
+        val eventsCursor = runCatching {
             manager.queryEvents(nowMs - LOOKBACK_WINDOW_MS, nowMs)
         }.getOrNull() ?: return lastForegroundPackage?.takeIf { it in TargetApps.ALL_PACKAGES }
 
         val event = UsageEvents.Event()
-        var latestPkg: String? = null
-        var latestTs = 0L
-
-        while (events.hasNextEvent()) {
-            events.getNextEvent(event)
-            if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED && event.timeStamp >= latestTs) {
-                latestTs = event.timeStamp
-                latestPkg = event.packageName
+        val captured = ArrayList<ForegroundUsageEvent>()
+        while (eventsCursor.hasNextEvent()) {
+            eventsCursor.getNextEvent(event)
+            val pkg = event.packageName ?: continue
+            if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED ||
+                event.eventType == UsageEvents.Event.ACTIVITY_PAUSED ||
+                event.eventType == UsageEvents.Event.ACTIVITY_STOPPED
+            ) {
+                captured.add(ForegroundUsageEvent(pkg, event.eventType, event.timeStamp))
             }
         }
 
-        if (latestPkg != null) {
-            lastForegroundPackage = latestPkg
-        }
-
+        lastForegroundPackage = reduceForegroundPackage(captured, lastForegroundPackage)
         return lastForegroundPackage?.takeIf { it in TargetApps.ALL_PACKAGES }
     }
 
@@ -52,5 +56,32 @@ class FallbackSessionDetector @Inject constructor(
 
     companion object {
         private const val LOOKBACK_WINDOW_MS = 15_000L
+
+        internal fun reduceForegroundPackage(
+            events: List<ForegroundUsageEvent>,
+            previousPackage: String?
+        ): String? {
+            var currentPkg = previousPackage
+            var lastStateTs = Long.MIN_VALUE
+
+            for (event in events.sortedBy { it.timeStampMs }) {
+                when (event.eventType) {
+                    UsageEvents.Event.ACTIVITY_RESUMED -> {
+                        if (event.timeStampMs >= lastStateTs) {
+                            lastStateTs = event.timeStampMs
+                            currentPkg = event.packageName
+                        }
+                    }
+                    UsageEvents.Event.ACTIVITY_PAUSED,
+                    UsageEvents.Event.ACTIVITY_STOPPED -> {
+                        if (event.timeStampMs > lastStateTs && event.packageName == currentPkg) {
+                            lastStateTs = event.timeStampMs
+                            currentPkg = null
+                        }
+                    }
+                }
+            }
+            return currentPkg
+        }
     }
 }

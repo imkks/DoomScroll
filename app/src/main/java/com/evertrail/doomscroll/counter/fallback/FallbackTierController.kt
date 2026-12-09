@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import com.evertrail.doomscroll.core.data.prefs.AppPreferences
 import com.evertrail.doomscroll.core.permission.PermissionChecker
+import com.evertrail.doomscroll.core.worker.PermissionHealthWorker
 import com.evertrail.doomscroll.counter.ReelsAccessibilityService
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -30,29 +31,37 @@ class FallbackTierController @Inject constructor(
 
     fun syncTierState(
         context: Context,
-        accessibilityConnected: Boolean = ReelsAccessibilityService.isConnected.value
+        accessibilityConnected: Boolean = ReelsAccessibilityService.isConnected.value,
+        scheduleHealthCheckOnFailure: Boolean = true
     ): Boolean {
         return if (shouldRunFallback(accessibilityConnected)) {
-            startFallback(context)
+            startFallback(context, scheduleHealthCheckOnFailure)
         } else {
             stopFallback(context)
             false
         }
     }
 
-    fun startFallback(context: Context): Boolean {
+    fun startFallback(
+        context: Context,
+        scheduleHealthCheckOnFailure: Boolean = true
+    ): Boolean {
         if (FallbackReelsCounterService.isRunning.value) return true
         val intent = Intent(context, FallbackReelsCounterService::class.java)
-        return runCatching {
+        val started = runCatching {
             ContextCompat.startForegroundService(context, intent)
             true
         }.onFailure { err ->
             Log.w(TAG, "Unable to start fallback counter service: ${err.message}")
         }.getOrDefault(false)
+
+        if (!started && scheduleHealthCheckOnFailure) {
+            runCatching { PermissionHealthWorker.triggerImmediateCheck(context) }
+        }
+        return started
     }
 
     fun stopFallback(context: Context) {
-        if (!FallbackReelsCounterService.isRunning.value) return
         runCatching {
             context.stopService(Intent(context, FallbackReelsCounterService::class.java))
         }

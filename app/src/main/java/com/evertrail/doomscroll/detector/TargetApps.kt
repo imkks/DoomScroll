@@ -77,6 +77,12 @@ object TargetApps {
         "android"
     )
 
+    fun isIgnoredSystemOrOverlayPackage(packageName: String): Boolean =
+        packageName in IGNORED_SYSTEM_PACKAGES ||
+            packageName.contains("screenrecord", ignoreCase = true) ||
+            packageName.contains("smartcapture", ignoreCase = true) ||
+            packageName.contains("inputmethod", ignoreCase = true)
+
     fun displayNameFor(packageName: String): String = when {
         packageName in YOUTUBE_PACKAGES -> "YouTube"
         packageName == INSTAGRAM || packageName == INSTAGRAM_LITE -> "Instagram"
