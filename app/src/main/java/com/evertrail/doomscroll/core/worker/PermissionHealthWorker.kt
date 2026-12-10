@@ -74,14 +74,20 @@ class PermissionHealthWorker @AssistedInject constructor(
         )
 
         val blockingEnabled = blockingRepository.getConfig().isBlockEnabled
+        val withinBindGrace = fallbackTierController.isWithinAccessibilityBindGrace()
         val fallbackBlocked = status == PermissionHealthStatus.FALLBACK_ONLY &&
+            !withinBindGrace &&
             fallbackTierController.shouldRunFallback(a11yConnected) &&
             !fallbackActive
+        val missingBackupOverlay = status == PermissionHealthStatus.FALLBACK_ONLY &&
+            blockingEnabled &&
+            !snapshot.overlayGranted
         if (status == PermissionHealthStatus.NO_TRACKING_PERMISSION ||
             fallbackBlocked ||
-            (blockingEnabled && status != PermissionHealthStatus.HEALTHY)
+            missingBackupOverlay ||
+            (blockingEnabled && status != PermissionHealthStatus.HEALTHY && !withinBindGrace)
         ) {
-            postHealthAlert(status, fallbackBlocked)
+            postHealthAlert(status, fallbackBlocked, missingBackupOverlay)
         } else {
             val manager = applicationContext.getSystemService(NotificationManager::class.java)
             manager?.cancel(HEALTH_NOTIFICATION_ID)
@@ -91,56 +97,68 @@ class PermissionHealthWorker @AssistedInject constructor(
 
     private fun postHealthAlert(
         status: PermissionHealthStatus,
-        fallbackBlocked: Boolean = false
+        fallbackBlocked: Boolean = false,
+        missingBackupOverlay: Boolean = false
     ) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(
-                applicationContext,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
-            return
-        }
-        val manager = applicationContext.getSystemService(NotificationManager::class.java) ?: return
-        val openIntent = Intent(applicationContext, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        }
-        val pendingIntent = PendingIntent.getActivity(
-            applicationContext,
-            HEALTH_NOTIFICATION_ID,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
         val message = when {
             status == PermissionHealthStatus.NO_TRACKING_PERMISSION ->
                 "Your shield is completely off. Tap to re-arm it."
             fallbackBlocked ->
                 "Backup reel counter was paused by Android. Tap to resume tracking."
+            missingBackupOverlay ->
+                "Grant Display Over Other Apps so backup blocking can appear immediately."
             status == PermissionHealthStatus.FALLBACK_ONLY ->
                 "Android paused your shield. Tap to restore full blocking."
             else -> return
         }
-
-        val notification = NotificationCompat.Builder(
-            applicationContext,
-            DoomScrollApplication.CHANNEL_PERMISSION_HEALTH
-        )
-            .setSmallIcon(R.drawable.ic_stat_mascot)
-            .setLargeIcon(MascotNotificationHelper.largeIconForMood(applicationContext, MascotMood.MELTING))
-            .setColor(MascotNotificationHelper.accentArgb(MascotMood.MELTING))
-            .setContentTitle("Your shield is down.")
-            .setContentText(message)
-            .setAutoCancel(true)
-            .setContentIntent(pendingIntent)
-            .build()
-        manager.notify(HEALTH_NOTIFICATION_ID, notification)
+        postHealthNotification(applicationContext, message)
     }
 
     companion object {
         private const val UNIQUE_WORK_NAME = "doomscroll_permission_health"
         private const val IMMEDIATE_WORK_NAME = "doomscroll_permission_health_immediate"
         private const val HEALTH_NOTIFICATION_ID = NotificationIds.PERMISSION_HEALTH
+
+        fun postBackupPausedAlert(context: Context) {
+            postHealthNotification(
+                context = context,
+                message = "Backup reel counter was paused by Android. Tap to resume tracking."
+            )
+        }
+
+        private fun postHealthNotification(context: Context, message: String) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                return
+            }
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return
+            val openIntent = Intent(context, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            val pendingIntent = PendingIntent.getActivity(
+                context,
+                HEALTH_NOTIFICATION_ID,
+                openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val notification = NotificationCompat.Builder(
+                context,
+                DoomScrollApplication.CHANNEL_PERMISSION_HEALTH
+            )
+                .setSmallIcon(R.drawable.ic_stat_mascot)
+                .setLargeIcon(MascotNotificationHelper.largeIconForMood(context, MascotMood.MELTING))
+                .setColor(MascotNotificationHelper.accentArgb(MascotMood.MELTING))
+                .setContentTitle("Your shield is down.")
+                .setContentText(message)
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+                .build()
+            manager.notify(HEALTH_NOTIFICATION_ID, notification)
+        }
 
         fun schedule(context: Context) {
             val request = PeriodicWorkRequestBuilder<PermissionHealthWorker>(

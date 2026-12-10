@@ -1,5 +1,6 @@
 package com.evertrail.doomscroll.ui
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.evertrail.doomscroll.blocking.BlockEngine
@@ -105,6 +106,9 @@ class MainViewModel @Inject constructor(
     private val _nfcTagPreferred = MutableStateFlow(appPreferences.nfcTagPreferred)
     val nfcTagPreferred: StateFlow<Boolean> = _nfcTagPreferred.asStateFlow()
 
+    private val _fallbackEnabled = MutableStateFlow(appPreferences.fallbackCounterEnabled)
+    val fallbackEnabled: StateFlow<Boolean> = _fallbackEnabled.asStateFlow()
+
     private val _permissions = MutableStateFlow(permissionChecker.snapshot())
     val permissions: StateFlow<PermissionSnapshot> = _permissions.asStateFlow()
 
@@ -170,6 +174,7 @@ class MainViewModel @Inject constructor(
 
     fun refreshPermissions() {
         _permissions.value = permissionChecker.snapshot()
+        _fallbackEnabled.value = appPreferences.fallbackCounterEnabled
     }
 
     fun refreshCurrentDate() {
@@ -285,6 +290,12 @@ class MainViewModel @Inject constructor(
     fun toggleNfcTagPreferred(enabled: Boolean) {
         appPreferences.nfcTagPreferred = enabled
         _nfcTagPreferred.value = enabled
+    }
+
+    fun toggleFallbackEnabled(context: Context, enabled: Boolean) {
+        appPreferences.fallbackCounterEnabled = enabled
+        _fallbackEnabled.value = enabled
+        fallbackTierController.syncTierState(context)
     }
 
     fun addBedtimeSchedule() {

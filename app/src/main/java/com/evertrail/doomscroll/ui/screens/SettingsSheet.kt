@@ -58,6 +58,7 @@ fun SettingsSheet(
     permissions: PermissionSnapshot,
     bubbleEnabled: Boolean,
     nfcTagPreferred: Boolean,
+    fallbackEnabled: Boolean = true,
     dailyGoal: Int,
     memeLanguageState: MemeLanguageState,
     remoteRulesUrl: String,
@@ -67,6 +68,7 @@ fun SettingsSheet(
     onDismiss: () -> Unit,
     onToggleBubble: (Boolean) -> Unit,
     onToggleNfcTagPreferred: (Boolean) -> Unit,
+    onToggleFallback: (Boolean) -> Unit = {},
     onSetDailyGoal: (Int) -> Unit,
     onSelectLanguage: (MemeLanguage) -> Unit,
     onResetAutoLanguage: () -> Unit,
@@ -217,6 +219,13 @@ fun SettingsSheet(
                     subtitle = "Require NFC tap for unlock gate (off = auto physical challenge)",
                     checked = nfcTagPreferred,
                     onCheckedChange = onToggleNfcTagPreferred
+                )
+
+                SettingsToggleRow(
+                    title = "Usage Access Backup Counter",
+                    subtitle = "Keep counting & blocking via Usage Access when Accessibility is off",
+                    checked = fallbackEnabled,
+                    onCheckedChange = onToggleFallback
                 )
             }
 

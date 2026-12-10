@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.media.AudioManager
 import android.os.Build
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -44,12 +45,13 @@ class AudioStateClassifier @Inject constructor(
 
         val anyUnmuted = activeMedia.any { config ->
             val mutedState = MUTED_STATE_REGEX.find(config.toString())?.groupValues?.getOrNull(1)
-            mutedState == null || mutedState == "none"
+            mutedState == null || mutedState.lowercase(Locale.US) in COUNTABLE_MUTED_STATES
         }
         return if (anyUnmuted) AudioState.SOUND_ON else AudioState.IN_APP_MUTED
     }
 
     companion object {
         private val MUTED_STATE_REGEX = Regex("mutedState:([^\\s]+)")
+        private val COUNTABLE_MUTED_STATES = setOf("none", "streamvolume", "streammute")
     }
 }

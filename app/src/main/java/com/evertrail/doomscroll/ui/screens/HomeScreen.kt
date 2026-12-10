@@ -60,6 +60,7 @@ fun HomeScreen(
     permissions: PermissionSnapshot,
     accessibilityConnected: Boolean,
     fallbackRunning: Boolean = false,
+    fallbackEnabled: Boolean = true,
     onOpenSettings: () -> Unit,
     onLockAllNow: () -> Unit,
     onClearHardBlock: () -> Unit,
@@ -67,10 +68,11 @@ fun HomeScreen(
     onOpenSealedGuess: (Boolean) -> Unit
 ) {
     val isHardBlocked = blockUiState.status == BlockStatus.BLOCK_ACTIVE
-    val isTrackingReady = accessibilityConnected || (permissions.usageStatsGranted && fallbackRunning)
+    val isTrackingReady = accessibilityConnected ||
+        (fallbackEnabled && permissions.usageStatsGranted && fallbackRunning)
     val needsSetup = !isTrackingReady || !permissions.overlayGranted
-    val backupPausedOnly = !accessibilityConnected && permissions.overlayGranted &&
-        permissions.usageStatsGranted && !fallbackRunning
+    val backupPausedOnly = !accessibilityConnected && fallbackEnabled &&
+        permissions.overlayGranted && permissions.usageStatsGranted && !fallbackRunning
     val mood = MascotMood.resolve(todayCount, dailyGoal, isHardBlocked)
     val streakDays = weeklyStats?.limitStreakDays ?: 0
     val isNightReceiptWindow = LocalTime.now().hour >= RoastMilestoneEvaluator.NIGHT_RECEIPT_START_HOUR

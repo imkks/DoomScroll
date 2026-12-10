@@ -1,7 +1,11 @@
 package com.evertrail.doomscroll.e2e
 
+import android.app.AppOpsManager
+import android.content.ComponentName
 import android.content.Context
 import android.media.AudioAttributes
+import android.os.Process
+import android.provider.Settings
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.evertrail.doomscroll.blocking.BlockDecision
@@ -17,6 +21,7 @@ import com.evertrail.doomscroll.core.worker.PermissionHealthEvaluator
 import com.evertrail.doomscroll.core.worker.PermissionHealthStatus
 import com.evertrail.doomscroll.counter.AudioState
 import com.evertrail.doomscroll.counter.AudioStateProvider
+import com.evertrail.doomscroll.counter.ReelsAccessibilityService
 import com.evertrail.doomscroll.counter.ReelsScrollManager
 import com.evertrail.doomscroll.counter.RoomReelEventRecorder
 import com.evertrail.doomscroll.counter.fallback.AudioPlaybackReelExtractor
@@ -33,6 +38,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -202,5 +208,34 @@ class FallbackCounterAndHealthE2eTest {
         val degraded = healthy.copy(accessibilityEnabled = false, usageStatsGranted = false)
         assertThat(PermissionHealthEvaluator.evaluate(degraded, accessibilityConnected = false))
             .isEqualTo(PermissionHealthStatus.NO_TRACKING_PERMISSION)
+
+        // Cold-start 6s grace period when Accessibility is enabled in Settings but not yet bound
+        val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        shadowOf(appOps).setMode(
+            AppOpsManager.OPSTR_GET_USAGE_STATS,
+            Process.myUid(),
+            context.packageName,
+            AppOpsManager.MODE_ALLOWED
+        )
+        val serviceComponent = ComponentName(context, ReelsAccessibilityService::class.java).flattenToString()
+        Settings.Secure.putString(
+            context.contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            serviceComponent
+        )
+        assertThat(
+            controller.shouldRunFallback(
+                accessibilityConnected = false,
+                elapsedRealtimeMs = 10_000L,
+                processStartElapsedMs = 8_000L // 2s < 6s grace
+            )
+        ).isFalse()
+        assertThat(
+            controller.shouldRunFallback(
+                accessibilityConnected = false,
+                elapsedRealtimeMs = 15_000L,
+                processStartElapsedMs = 8_000L // 7s >= 6s grace
+            )
+        ).isTrue()
     }
 }

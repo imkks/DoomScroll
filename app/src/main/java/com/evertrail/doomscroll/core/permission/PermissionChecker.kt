@@ -86,8 +86,16 @@ class PermissionChecker @Inject constructor(
             Uri.parse("package:${context.packageName}")
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-    fun usageStatsSettingsIntent(): Intent =
-        Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    fun usageStatsSettingsIntent(): Intent {
+        val packageSpecific = Intent(
+            Settings.ACTION_USAGE_ACCESS_SETTINGS,
+            Uri.parse("package:${context.packageName}")
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (packageSpecific.resolveActivity(context.packageManager) != null) {
+            return packageSpecific
+        }
+        return Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
 
     fun batteryOptimizationIntent(): Intent =
         Intent(

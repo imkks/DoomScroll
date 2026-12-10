@@ -2,6 +2,8 @@ package com.evertrail.doomscroll.counter.fallback
 
 import android.content.Context
 import android.content.Intent
+import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.evertrail.doomscroll.core.data.prefs.AppPreferences
@@ -22,11 +24,26 @@ class FallbackTierController @Inject constructor(
     private val permissionChecker: PermissionChecker
 ) {
     fun shouldRunFallback(
-        accessibilityConnected: Boolean = ReelsAccessibilityService.isConnected.value
+        accessibilityConnected: Boolean = ReelsAccessibilityService.isConnected.value,
+        elapsedRealtimeMs: Long = SystemClock.elapsedRealtime(),
+        processStartElapsedMs: Long = Process.getStartElapsedRealtime()
     ): Boolean {
         if (accessibilityConnected) return false
         if (!appPreferences.fallbackCounterEnabled) return false
-        return permissionChecker.isUsageStatsGranted()
+        if (!permissionChecker.isUsageStatsGranted()) return false
+        if (isWithinAccessibilityBindGrace(elapsedRealtimeMs, processStartElapsedMs)) {
+            return false
+        }
+        return true
+    }
+
+    fun isWithinAccessibilityBindGrace(
+        elapsedRealtimeMs: Long = SystemClock.elapsedRealtime(),
+        processStartElapsedMs: Long = Process.getStartElapsedRealtime()
+    ): Boolean {
+        if (!permissionChecker.isAccessibilityServiceEnabled()) return false
+        val uptimeMs = elapsedRealtimeMs - processStartElapsedMs
+        return uptimeMs in 0L until ACCESSIBILITY_BIND_GRACE_MS
     }
 
     fun syncTierState(
@@ -47,7 +64,12 @@ class FallbackTierController @Inject constructor(
         scheduleHealthCheckOnFailure: Boolean = true
     ): Boolean {
         if (FallbackReelsCounterService.isRunning.value) return true
-        val intent = Intent(context, FallbackReelsCounterService::class.java)
+        val intent = Intent(context, FallbackReelsCounterService::class.java).apply {
+            putExtra(
+                FallbackReelsCounterService.EXTRA_TRIGGER_HEALTH_CHECK_ON_DEFER,
+                scheduleHealthCheckOnFailure
+            )
+        }
         val started = runCatching {
             ContextCompat.startForegroundService(context, intent)
             true
@@ -69,5 +91,6 @@ class FallbackTierController @Inject constructor(
 
     companion object {
         private const val TAG = "FallbackTierCtrl"
+        const val ACCESSIBILITY_BIND_GRACE_MS = 6_000L
     }
 }

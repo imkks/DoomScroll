@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.os.Build
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
+import com.evertrail.doomscroll.core.worker.FallbackTierHeartbeatWorker
 import com.evertrail.doomscroll.core.worker.PermissionHealthWorker
 import com.evertrail.doomscroll.core.worker.ReelsEventsPruneWorker
 import com.evertrail.doomscroll.core.worker.RemoteDetectorConfigSyncWorker
@@ -28,6 +29,7 @@ class DoomScrollApplication : Application(), Configuration.Provider {
         super.onCreate()
         createNotificationChannels()
         PermissionHealthWorker.schedule(this)
+        FallbackTierHeartbeatWorker.schedule(this)
         ReelsEventsPruneWorker.schedule(this)
         RemoteDetectorConfigSyncWorker.schedule(this)
         RoastMemeSyncWorker.schedule(this)
@@ -42,6 +44,15 @@ class DoomScrollApplication : Application(), Configuration.Provider {
                 getString(R.string.channel_foreground_name),
                 NotificationManager.IMPORTANCE_LOW
             ),
+            NotificationChannel(
+                CHANNEL_FALLBACK_COUNTER,
+                getString(R.string.channel_fallback_name),
+                NotificationManager.IMPORTANCE_MIN
+            ).apply {
+                setShowBadge(false)
+                enableLights(false)
+                enableVibration(false)
+            },
             NotificationChannel(
                 CHANNEL_NUDGES,
                 getString(R.string.channel_nudges_name),
@@ -58,6 +69,7 @@ class DoomScrollApplication : Application(), Configuration.Provider {
 
     companion object {
         const val CHANNEL_FOREGROUND = "doomscroll_foreground"
+        const val CHANNEL_FALLBACK_COUNTER = "doomscroll_fallback_counter"
         const val CHANNEL_NUDGES = "doomscroll_nudges"
         const val CHANNEL_PERMISSION_HEALTH = "doomscroll_permission_health"
     }

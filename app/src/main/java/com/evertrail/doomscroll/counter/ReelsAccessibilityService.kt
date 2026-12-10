@@ -457,7 +457,10 @@ class ReelsAccessibilityService : AccessibilityService() {
             restartTimestamps.removeFirst()
         }
         if (restartTimestamps.size >= MAX_RESTARTS_PER_WINDOW) {
-            Log.w(TAG, "Detection loop failed $MAX_RESTARTS_PER_WINDOW times in 10m; not restarting")
+            Log.w(TAG, "Detection loop failed $MAX_RESTARTS_PER_WINDOW times in 10m; failing over to backup tier")
+            _isConnected.value = false
+            floatingBubbleController.accessibilityWindowManager = null
+            fallbackTierController.syncTierState(this, accessibilityConnected = false)
             return
         }
         restartTimestamps.addLast(now)

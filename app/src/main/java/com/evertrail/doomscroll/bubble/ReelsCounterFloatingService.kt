@@ -48,6 +48,7 @@ import com.evertrail.doomscroll.core.data.repository.ReelsRepository
 import com.evertrail.doomscroll.core.notification.MascotNotificationHelper
 import com.evertrail.doomscroll.counter.AccessibilityAction
 import com.evertrail.doomscroll.counter.AccessibilityActionBus
+import com.evertrail.doomscroll.counter.ReelsAccessibilityService
 import com.evertrail.doomscroll.meme.MilestoneTrigger
 import com.evertrail.doomscroll.meme.RoastMemeMediaCache
 import com.evertrail.doomscroll.meme.RoastMemeSelector
@@ -148,7 +149,12 @@ class ReelsCounterFloatingService : Service() {
     private var autoCollapseJob: Job? = null
     private var milestoneJob: Job? = null
     private var expandedMode: ExpandedMode = ExpandedMode.NONE
+        set(value) {
+            field = value
+            _isExpanded.value = value != ExpandedMode.NONE
+        }
     private var mediaPausedByPopover = false
+    private var mediaPausedByFocus = false
     private var latestTodayCount = 0
     private var latestTodayWatchMinutes = 0
     private var latestMood: MascotMood = MascotMood.FRESH
@@ -199,6 +205,7 @@ class ReelsCounterFloatingService : Service() {
 
     override fun onDestroy() {
         _isRunning.value = false
+        _isExpanded.value = false
         unregisterDateTickReceiver()
         releaseMediaPauseIfHeld(resumePlayback = false)
         stopGifPlayback()
@@ -399,17 +406,29 @@ class ReelsCounterFloatingService : Service() {
     }
 
     private suspend fun pauseUnderlyingMediaForPopover() {
-        // Mirrors BrainPal's ReelsCounterFloatingService.q(): dispatch center-tap pause via
-        // AccessibilityService and await completion BEFORE expanding the floating popover.
-        // Does NOT steal AudioFocus (which cuts audio while video keeps looping).
-        mediaPausedByPopover = accessibilityActionBus.requestPauseMedia(timeoutMs = 800L)
+        if (ReelsAccessibilityService.isConnected.value) {
+            // Mirrors BrainPal's ReelsCounterFloatingService.q(): dispatch center-tap pause via
+            // AccessibilityService and await completion BEFORE expanding the floating popover.
+            // Does NOT steal AudioFocus (which cuts audio while video keeps looping).
+            mediaPausedByPopover = accessibilityActionBus.requestPauseMedia(timeoutMs = 800L)
+        } else {
+            // Backup mode has no Accessibility collector: avoid an 800ms timeout stall and
+            // pause playback cleanly via AudioFocus while the roast card is open.
+            mediaSilencer.silenceAndHoldFocus(this)
+            mediaPausedByFocus = true
+        }
     }
 
     private fun releaseMediaPauseIfHeld(resumePlayback: Boolean) {
-        if (!mediaPausedByPopover) return
-        mediaPausedByPopover = false
-        if (resumePlayback) {
-            accessibilityActionBus.emit(AccessibilityAction.PLAY_MEDIA)
+        if (mediaPausedByPopover) {
+            mediaPausedByPopover = false
+            if (resumePlayback) {
+                accessibilityActionBus.emit(AccessibilityAction.PLAY_MEDIA)
+            }
+        }
+        if (mediaPausedByFocus) {
+            mediaPausedByFocus = false
+            mediaSilencer.releaseFocus(this)
         }
     }
 
@@ -942,5 +961,8 @@ class ReelsCounterFloatingService : Service() {
 
         private val _isRunning = MutableStateFlow(false)
         val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()
+
+        private val _isExpanded = MutableStateFlow(false)
+        val isExpanded: StateFlow<Boolean> = _isExpanded.asStateFlow()
     }
 }

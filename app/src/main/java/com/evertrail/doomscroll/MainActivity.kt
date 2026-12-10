@@ -90,6 +90,7 @@ private fun DoomScrollApp(
     val fallbackRunning by viewModel.fallbackRunning.collectAsStateWithLifecycle()
     val bubbleEnabled by viewModel.bubbleEnabled.collectAsStateWithLifecycle()
     val nfcTagPreferred by viewModel.nfcTagPreferred.collectAsStateWithLifecycle()
+    val fallbackEnabled by viewModel.fallbackEnabled.collectAsStateWithLifecycle()
     val lockSchedules by viewModel.lockSchedules.collectAsStateWithLifecycle()
     val weeklyStats by viewModel.weeklyStats.collectAsStateWithLifecycle()
     val todayGuess by viewModel.todayGuess.collectAsStateWithLifecycle()
@@ -172,6 +173,7 @@ private fun DoomScrollApp(
                     permissions = permissions,
                     accessibilityConnected = accessibilityConnected,
                     fallbackRunning = fallbackRunning,
+                    fallbackEnabled = fallbackEnabled,
                     onOpenSettings = { showSettings = true },
                     onLockAllNow = { viewModel.activateHardBlock(30L) },
                     onClearHardBlock = viewModel::clearHardBlock,
@@ -221,6 +223,7 @@ private fun DoomScrollApp(
                 permissions = permissions,
                 bubbleEnabled = bubbleEnabled,
                 nfcTagPreferred = nfcTagPreferred,
+                fallbackEnabled = fallbackEnabled,
                 dailyGoal = dailyGoal,
                 memeLanguageState = memeLanguageState,
                 remoteRulesUrl = remoteRulesUrl,
@@ -230,6 +233,12 @@ private fun DoomScrollApp(
                 onDismiss = { showSettings = false },
                 onToggleBubble = viewModel::toggleBubbleEnabled,
                 onToggleNfcTagPreferred = viewModel::toggleNfcTagPreferred,
+                onToggleFallback = { enabled ->
+                    viewModel.toggleFallbackEnabled(context, enabled)
+                    if (enabled && !permissions.usageStatsGranted) {
+                        showUsageAccessDisclosure = true
+                    }
+                },
                 onSetDailyGoal = viewModel::setDailyGoal,
                 onSelectLanguage = viewModel::selectMemeLanguage,
                 onResetAutoLanguage = viewModel::resetMemeLanguageAutoDetect,

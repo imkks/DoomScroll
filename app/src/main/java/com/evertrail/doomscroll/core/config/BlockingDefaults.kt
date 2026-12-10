@@ -45,6 +45,8 @@ object NotificationIds {
     const val PERMISSION_HEALTH = 9006
     const val FLOATING_BUBBLE_FGS = 9910
     const val FALLBACK_COUNTER_FGS = 9912
+    const val BLOCK_FALLBACK_ALERT = 9914
+    const val D1_LOCK_FALLBACK_ALERT = 9915
 }
 
 object LegalLinks {

@@ -4,6 +4,7 @@
     <string name="accessibility_service_description">Detects and counts short-form videos across Instagram Reels, YouTube Shorts, TikTok, Snapchat Spotlight, Facebook Reels, and mobile browsers, and enforces your configured limits. All processing stays 100% on-device; no personal data is collected or shared.</string>
     <string name="accessibility_service_summary">Count and limit short-form reels</string>
     <string name="channel_foreground_name">Active Monitoring</string>
+    <string name="channel_fallback_name">Backup Shield</string>
     <string name="channel_nudges_name">Scroll Nudges &amp; Limits</string>
     <string name="channel_health_name">Permission Health</string>
 </resources>

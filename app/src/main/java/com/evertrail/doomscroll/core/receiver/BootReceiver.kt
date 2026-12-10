@@ -3,6 +3,7 @@ package com.evertrail.doomscroll.core.receiver
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.evertrail.doomscroll.core.worker.FallbackTierHeartbeatWorker
 import com.evertrail.doomscroll.counter.fallback.FallbackTierController
 import com.evertrail.doomscroll.lock.D1LockAlarmScheduler
 import com.evertrail.doomscroll.widget.WidgetUpdater
@@ -39,6 +40,7 @@ class BootReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 d1LockAlarmScheduler.rescheduleNextBoundary()
+                FallbackTierHeartbeatWorker.schedule(context)
                 fallbackTierController.syncTierState(context)
                 widgetUpdater.refreshNow()
             } finally {

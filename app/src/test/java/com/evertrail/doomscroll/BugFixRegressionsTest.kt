@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
+import android.provider.Settings
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.evertrail.doomscroll.blocking.BlockDecision
@@ -17,8 +18,11 @@ import com.evertrail.doomscroll.core.data.db.entity.LockScheduleEntity
 import com.evertrail.doomscroll.core.data.db.entity.UserBlockingConfigEntity
 import com.evertrail.doomscroll.core.data.repository.BlockingRepository
 import com.evertrail.doomscroll.core.data.repository.ReelsRepository
+import com.evertrail.doomscroll.core.permission.PermissionChecker
 import com.evertrail.doomscroll.counter.AccessibilityActionBus
 import com.evertrail.doomscroll.counter.fallback.AudioPlaybackReelExtractor
+import com.evertrail.doomscroll.counter.fallback.FallbackReelsCounterService
+import com.evertrail.doomscroll.counter.fallback.FallbackTierController
 import com.evertrail.doomscroll.detector.BrowserReelsDetector
 import com.evertrail.doomscroll.detector.TargetApps
 import com.evertrail.doomscroll.lock.D1LockAlarmScheduler
@@ -224,5 +228,29 @@ class BugFixRegressionsTest {
         val tue0000 = ZonedDateTime.of(2026, 12, 8, 0, 0, 0, 0, utc).toInstant().toEpochMilli()
         assertThat(alarmScheduler.computeNextBoundaryMs(listOf(mondayOnlyAllDay), mon1000, utc))
             .isEqualTo(tue0000)
+    }
+
+    @Test
+    fun fallbackTierController_suppressesRequeueExtraWhenScheduledFromHealthWorker() {
+        val prefs = com.evertrail.doomscroll.core.data.prefs.AppPreferences(context)
+        val checker = PermissionChecker(context)
+        val controller = FallbackTierController(prefs, checker)
+        shadowOf(context as Application).clearStartedServices()
+
+        controller.startFallback(context, scheduleHealthCheckOnFailure = false)
+
+        val serviceIntent = shadowOf(context as Application).nextStartedService
+        assertThat(serviceIntent).isNotNull()
+        assertThat(serviceIntent.component?.className)
+            .isEqualTo(FallbackReelsCounterService::class.java.name)
+        assertThat(
+            serviceIntent.getBooleanExtra(
+                FallbackReelsCounterService.EXTRA_TRIGGER_HEALTH_CHECK_ON_DEFER,
+                true
+            )
+        ).isFalse()
+
+        val usageIntent = checker.usageStatsSettingsIntent()
+        assertThat(usageIntent.action).isEqualTo(Settings.ACTION_USAGE_ACCESS_SETTINGS)
     }
 }
