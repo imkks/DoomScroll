@@ -7,7 +7,10 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.Color
@@ -35,6 +38,8 @@ import androidx.core.content.ContextCompat
 import com.evertrail.doomscroll.DoomScrollApplication
 import com.evertrail.doomscroll.MainActivity
 import com.evertrail.doomscroll.R
+import com.evertrail.doomscroll.blocking.MediaSilencer
+import com.evertrail.doomscroll.blocking.TargetExitHelper
 import com.evertrail.doomscroll.core.config.BlockingDefaults
 import com.evertrail.doomscroll.core.config.NotificationIds
 import com.evertrail.doomscroll.core.data.prefs.AppPreferences
@@ -116,8 +121,12 @@ class ReelsCounterFloatingService : Service() {
     @Inject
     lateinit var milestoneEvaluator: RoastMilestoneEvaluator
 
+    @Inject
+    lateinit var mediaSilencer: MediaSilencer
+
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val milestoneMutex = Mutex()
+    private var dateTickReceiver: BroadcastReceiver? = null
 
     private var windowManager: WindowManager? = null
     private var rootView: LinearLayout? = null
@@ -147,6 +156,20 @@ class ReelsCounterFloatingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        reelsRepository.refreshCurrentDate()
+        val initialCount = (intent?.getIntExtra(EXTRA_INITIAL_COUNT, -1) ?: -1).coerceAtLeast(0)
+        val initialLimit = appPreferences.dailyLimitGoal.coerceAtLeast(1)
+        val initialMood = MascotMood.resolve(initialCount, initialLimit)
+        val notification = buildForegroundNotification(initialCount, initialMood)
+        val skipForeground = intent?.getBooleanExtra(EXTRA_SKIP_FOREGROUND, false) == true
+
+        // Promote to foreground BEFORE any early stopSelf() so startForegroundService() calls
+        // never crash with ForegroundServiceDidNotStartInTimeException.
+        if (!promoteForegroundIfNeeded(notification, skipForeground)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
         if (intent?.action == ACTION_STOP) {
             stopSelf()
             return START_NOT_STICKY
@@ -158,43 +181,9 @@ class ReelsCounterFloatingService : Service() {
             return START_NOT_STICKY
         }
 
-        val initialCount = (intent?.getIntExtra(EXTRA_INITIAL_COUNT, -1) ?: -1).coerceAtLeast(0)
         latestTodayCount = initialCount
-        val initialLimit = appPreferences.dailyLimitGoal.coerceAtLeast(1)
-        val initialMood = MascotMood.resolve(initialCount, initialLimit)
         latestMood = initialMood
-        val notification = buildForegroundNotification(initialCount, initialMood)
-        val skipForeground = intent?.getBooleanExtra(EXTRA_SKIP_FOREGROUND, false) == true
-        if (skipForeground) {
-            postNotificationIfAllowed(notification)
-        } else {
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    startForeground(
-                        NOTIFICATION_ID,
-                        notification,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-                    )
-                } else {
-                    startForeground(NOTIFICATION_ID, notification)
-                }
-            } catch (e: Exception) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                    e is ForegroundServiceStartNotAllowedException
-                ) {
-                    if (floatingBubbleController.accessibilityWindowManager != null) {
-                        Log.w(TAG, "Foreground promotion deferred by Android; continuing with Accessibility overlay")
-                        postNotificationIfAllowed(notification)
-                    } else {
-                        Log.w(TAG, "Foreground promotion deferred by Android")
-                        stopSelf()
-                        return START_NOT_STICKY
-                    }
-                } else {
-                    throw e
-                }
-            }
-        }
+        registerDateTickReceiver()
 
         _isRunning.value = true
         val initialProgress = initialCount.toFloat() / initialLimit.toFloat()
@@ -210,6 +199,7 @@ class ReelsCounterFloatingService : Service() {
 
     override fun onDestroy() {
         _isRunning.value = false
+        unregisterDateTickReceiver()
         releaseMediaPauseIfHeld(resumePlayback = false)
         stopGifPlayback()
         autoCollapseJob?.cancel()
@@ -222,18 +212,78 @@ class ReelsCounterFloatingService : Service() {
         super.onDestroy()
     }
 
+    private fun promoteForegroundIfNeeded(notification: Notification, skipForeground: Boolean): Boolean {
+        if (skipForeground) {
+            postNotificationIfAllowed(notification)
+            return true
+        }
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            true
+        } catch (e: Exception) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                e is ForegroundServiceStartNotAllowedException
+            ) {
+                if (floatingBubbleController.accessibilityWindowManager != null) {
+                    Log.w(TAG, "Foreground promotion deferred by Android; continuing with Accessibility overlay")
+                    postNotificationIfAllowed(notification)
+                    true
+                } else {
+                    Log.w(TAG, "Foreground promotion deferred by Android")
+                    false
+                }
+            } else {
+                throw e
+            }
+        }
+    }
+
+    private fun registerDateTickReceiver() {
+        if (dateTickReceiver != null) return
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                reelsRepository.refreshCurrentDate()
+            }
+        }
+        dateTickReceiver = receiver
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_DATE_CHANGED)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            addAction(Intent.ACTION_TIME_TICK)
+        }
+        ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+    }
+
+    private fun unregisterDateTickReceiver() {
+        dateTickReceiver?.let { runCatching { unregisterReceiver(it) } }
+        dateTickReceiver = null
+    }
+
     private fun observeLiveStats() {
         serviceScope.launch {
             var initialized = false
+            var lastDate = reelsRepository.currentDate.value
             combine(
-                reelsRepository.observeTotalCountForDate(),
-                reelsRepository.observeDailySplits(),
-                blockingRepository.observeConfig()
-            ) { todayCount, splits, blockConfig ->
+                reelsRepository.observeTodayTotalCount(),
+                reelsRepository.observeTodayDailySplits(),
+                blockingRepository.observeConfig(),
+                reelsRepository.currentDate
+            ) { todayCount, splits, blockConfig, currentDate ->
                 val watchMin = (splits.sumOf { it.viewDurationMs } / 60_000L).toInt()
-                Triple(todayCount, watchMin, blockConfig)
-            }.collect { (todayCount, watchMin, blockConfig) ->
-                val countChanged = initialized && todayCount != latestTodayCount
+                TupleStats(todayCount, watchMin, blockConfig, currentDate)
+            }.collect { (todayCount, watchMin, blockConfig, currentDate) ->
+                val rolledOver = initialized && currentDate != lastDate
+                val countChanged = initialized && !rolledOver && todayCount != latestTodayCount
+                lastDate = currentDate
                 initialized = true
                 latestTodayCount = todayCount
                 latestTodayWatchMinutes = watchMin
@@ -256,6 +306,13 @@ class ReelsCounterFloatingService : Service() {
             }
         }
     }
+
+    private data class TupleStats(
+        val todayCount: Int,
+        val watchMinutes: Int,
+        val blockConfig: com.evertrail.doomscroll.core.data.db.entity.UserBlockingConfigEntity,
+        val currentDate: String
+    )
 
     private fun maybeLaunchMilestone(todayCount: Int, watchMinutes: Int, mood: MascotMood) {
         serviceScope.launch {
@@ -294,17 +351,17 @@ class ReelsCounterFloatingService : Service() {
             roastMemeMediaCache.loadMemeDrawableStrict(pick.meme)
         }
 
+        // Guard against user opening manual menu while preloading before committing peeked count
+        if (expandedMode != ExpandedMode.NONE) return
+
         val finalDrawable = if (strictDrawable != null) {
-            // Commit shown count ONLY after real WebP decoded cleanly (mirrors sj.x.a)
+            // Commit shown count ONLY after real WebP decoded cleanly and card will display
             roastMemeSelector.commitPeeked()
             strictDrawable
         } else {
             Log.w(TAG, "Roast GIF not loaded in ${GIF_PRELOAD_TIMEOUT_MS}ms: ${pick.meme.id}")
             roastMemeMediaCache.loadFallbackDrawable(mood)
         }
-
-        // Guard against user opening manual menu while preloading
-        if (expandedMode != ExpandedMode.NONE) return
 
         // 3. Persist daily milestone & pause underlying Reel/Short (mirrors ReelsCounterFloatingService.q)
         milestoneEvaluator.markCelebrated(milestone = milestone, isNightReceipt = false)
@@ -511,7 +568,12 @@ class ReelsCounterFloatingService : Service() {
             }
             setOnClickListener {
                 releaseMediaPauseIfHeld(resumePlayback = false)
-                accessibilityActionBus.emit(AccessibilityAction.EXIT_TO_HOME)
+                TargetExitHelper.exitToHome(
+                    context = this@ReelsCounterFloatingService,
+                    accessibilityActionBus = accessibilityActionBus,
+                    mediaSilencer = mediaSilencer,
+                    fromForegroundActivity = false
+                )
                 stopSelf()
             }
         }

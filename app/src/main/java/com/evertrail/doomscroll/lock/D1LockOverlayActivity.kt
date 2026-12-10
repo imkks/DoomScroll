@@ -2,7 +2,6 @@ package com.evertrail.doomscroll.lock
 
 import android.content.Intent
 import android.os.Bundle
-import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
@@ -39,7 +38,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
 import com.evertrail.doomscroll.blocking.MediaSilencer
+import com.evertrail.doomscroll.blocking.OverlayLaunchState
 import com.evertrail.doomscroll.blocking.SmartUnlockGateCard
+import com.evertrail.doomscroll.blocking.TargetExitHelper
 import com.evertrail.doomscroll.blocking.challenge.UnlockChallengeSelector
 import com.evertrail.doomscroll.blocking.nfc.NfcGateEvent
 import com.evertrail.doomscroll.blocking.nfc.NfcGateReader
@@ -88,6 +89,7 @@ class D1LockOverlayActivity : ComponentActivity() {
     private val scheduleIdState = mutableLongStateOf(-1L)
     private val nfcHardwareState = mutableStateOf(NfcHardwareState.NO_HARDWARE)
     private val showUnlockGateState = mutableStateOf(false)
+    private var allowImmediateReleaseOnStop = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -256,15 +258,18 @@ class D1LockOverlayActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        isOverlayVisible = true
-        lastLaunchAttemptElapsedMs = 0L
+        launchState.isVisible = true
+        allowImmediateReleaseOnStop = false
         mediaSilencer.silenceAndHoldFocus(this)
     }
 
     override fun onStop() {
         super.onStop()
-        isOverlayVisible = false
-        mediaSilencer.releaseFocus(this)
+        launchState.isVisible = false
+        if (!allowImmediateReleaseOnStop) {
+            markLaunchAttempt()
+            mediaSilencer.releaseFocusDelayed(applicationContext)
+        }
     }
 
     private fun applyIntent(intent: Intent?) {
@@ -275,17 +280,19 @@ class D1LockOverlayActivity : ComponentActivity() {
     }
 
     private fun leaveApp() {
-        mediaSilencer.silenceAndHoldFocus(this)
-        val src = sourceAppIdState.value
-        if (src in TargetApps.YOUTUBE_PACKAGES || src in TargetApps.BROWSER_PACKAGES) {
-            accessibilityActionBus.emit(AccessibilityAction.EXIT_TO_HOME)
-        } else {
-            accessibilityActionBus.emit(AccessibilityAction.PERFORM_BACK)
-        }
+        markLaunchAttempt()
+        TargetExitHelper.exitToHome(
+            context = this,
+            accessibilityActionBus = accessibilityActionBus,
+            mediaSilencer = mediaSilencer,
+            fromForegroundActivity = true
+        )
         finish()
     }
 
     private fun pauseScheduleForTenMinutes() {
+        allowImmediateReleaseOnStop = true
+        launchState.clearAttempt()
         showUnlockGateState.value = false
         mediaSilencer.releaseFocus(this)
         lifecycleScope.launch {
@@ -305,26 +312,19 @@ class D1LockOverlayActivity : ComponentActivity() {
         const val EXTRA_SCHEDULE_LABEL = "schedule_label"
         const val EXTRA_END_MINUTE = "end_minute"
         const val EXTRA_SCHEDULE_ID = "schedule_id"
-        private const val LAUNCH_DEBOUNCE_MS = BlockingDefaults.OVERLAY_LAUNCH_DEBOUNCE_MS
         private const val PAUSE_DURATION_MS = BlockingDefaults.D1_LOCK_PAUSE_MS
 
-        @Volatile
-        var isOverlayVisible: Boolean = false
-            private set
+        private val launchState = OverlayLaunchState()
 
-        @Volatile
-        private var lastLaunchAttemptElapsedMs: Long = 0L
+        val isOverlayVisible: Boolean
+            get() = launchState.isVisible
 
         fun markLaunchAttempt() {
-            lastLaunchAttemptElapsedMs = SystemClock.elapsedRealtime()
+            launchState.markAttempt()
         }
 
         fun isOverlayActiveOrRecentlyLaunched(
-            nowElapsedMs: Long = SystemClock.elapsedRealtime()
-        ): Boolean {
-            if (isOverlayVisible) return true
-            val last = lastLaunchAttemptElapsedMs
-            return last > 0L && (nowElapsedMs - last) < LAUNCH_DEBOUNCE_MS
-        }
+            nowElapsedMs: Long = android.os.SystemClock.elapsedRealtime()
+        ): Boolean = launchState.isActiveOrRecentlyLaunched(nowElapsedMs)
     }
 }

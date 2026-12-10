@@ -97,14 +97,18 @@ object AudioPlaybackReelExtractor {
         return if (ownerMatches && parsed.isStarted && parsed.isUnmuted) parsed.piid else null
     }
 
+    private val COUNTABLE_MUTED_STATES = setOf("none", "streamvolume", "streammute")
+
     internal fun parseConfigFromString(usage: Int, configString: String): ParsedPlaybackConfig? {
         if (usage != AudioAttributes.USAGE_MEDIA) return null
         val piid = PIID_REGEX.find(configString)?.groupValues?.getOrNull(1) ?: return null
         val state = PLAYER_STATE_REGEX.find(configString)?.groupValues?.getOrNull(1)?.lowercase(Locale.ROOT)
         val isStarted = state == null || state == "started"
         val uid = UID_PID_REGEX.find(configString)?.groupValues?.getOrNull(1)?.toIntOrNull()
-        val mutedState = MUTED_STATE_REGEX.find(configString)?.groupValues?.getOrNull(1)
-        val isUnmuted = mutedState == null || mutedState == "none"
+        val mutedState = MUTED_STATE_REGEX.find(configString)?.groupValues?.getOrNull(1)?.lowercase(Locale.ROOT)
+        // Treat device/stream volume muted (streamVolume/streamMute) as active user-watched playback,
+        // while still rejecting app-internal/preload mutes like clientVolume and appOps.
+        val isUnmuted = mutedState == null || mutedState in COUNTABLE_MUTED_STATES
         return ParsedPlaybackConfig(
             piid = piid,
             uid = uid,

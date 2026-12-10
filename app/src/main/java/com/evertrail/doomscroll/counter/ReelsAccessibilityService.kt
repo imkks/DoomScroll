@@ -23,6 +23,7 @@ import androidx.core.content.ContextCompat
 import com.evertrail.doomscroll.blocking.BlockEngine
 import com.evertrail.doomscroll.blocking.BlockOverlayLauncher
 import com.evertrail.doomscroll.blocking.BlockReelsOverlayActivity
+import com.evertrail.doomscroll.blocking.EnforcementResult
 import com.evertrail.doomscroll.blocking.MediaSilencer
 import com.evertrail.doomscroll.bubble.FloatingBubbleController
 import com.evertrail.doomscroll.core.config.BlockingDefaults
@@ -57,6 +58,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 
 /**
@@ -109,6 +112,7 @@ class ReelsAccessibilityService : AccessibilityService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val targetEventChannel = Channel<String>(capacity = Channel.CONFLATED)
     private val restartTimestamps = ArrayDeque<Long>()
+    private val blockingLaunchMutex = Mutex()
 
     private var detectionLoopJob: Job? = null
     private var actionBusJob: Job? = null
@@ -147,12 +151,12 @@ class ReelsAccessibilityService : AccessibilityService() {
         reelsScrollManager.onReelCounted = { appId, _ ->
             widgetUpdater.refreshAsync()
             serviceScope.launch {
-                val enforcement = blockEngine.checkAndEnforce()
-                if (enforcement.decision != null) {
-                    val activePkg = lastTargetPackage ?: appId
-                    prepareForBlockingLaunch(activePkg)
-                    blockOverlayLauncher.launch(this@ReelsAccessibilityService, activePkg, enforcement.decision)
-                } else if (enforcement.shouldWarnFiveReelsLeft) {
+                val activePkg = lastTargetPackage ?: appId
+                val enforcement = checkAndLaunchLockIfNeeded(activePkg)
+                if (enforcement != null &&
+                    enforcement.decision == null &&
+                    enforcement.shouldWarnFiveReelsLeft
+                ) {
                     mainHandler.post {
                         Toast.makeText(
                             this@ReelsAccessibilityService,
@@ -311,24 +315,8 @@ class ReelsAccessibilityService : AccessibilityService() {
                 lastVotedVideoId = videoId
                 memeLanguageVoter.recordCaption(detection.caption)
             }
-            // Check D1 schedule lock BEFORE quota blocking (matches BrainPal precedence)
-            val d1Decision = d1LockController.checkLock()
-            if (d1Decision is D1LockDecision.Locked) {
-                prepareForBlockingLaunch(pkg)
-                d1LockOverlayLauncher.launch(
-                    context = this,
-                    sourceAppId = pkg,
-                    scheduleLabel = d1Decision.schedule.label,
-                    endMinuteOfDay = d1Decision.schedule.endMinuteOfDay,
-                    scheduleId = d1Decision.schedule.id
-                )
-                return
-            }
-
-            val enforcement = blockEngine.checkAndEnforce()
-            if (enforcement.decision != null) {
-                prepareForBlockingLaunch(pkg)
-                blockOverlayLauncher.launch(this, pkg, enforcement.decision)
+            val enforcement = checkAndLaunchLockIfNeeded(pkg)
+            if (enforcement == null || enforcement.decision != null) {
                 return
             }
             floatingBubbleController.showIfEligible(
@@ -347,6 +335,36 @@ class ReelsAccessibilityService : AccessibilityService() {
             reelsScrollManager.endSession()
         }
     }
+
+    private suspend fun checkAndLaunchLockIfNeeded(appPkg: String): EnforcementResult? =
+        blockingLaunchMutex.withLock {
+            if (D1LockOverlayActivity.isOverlayActiveOrRecentlyLaunched() ||
+                BlockReelsOverlayActivity.isOverlayActiveOrRecentlyLaunched()
+            ) {
+                return@withLock null
+            }
+
+            // Check D1 schedule lock BEFORE quota blocking (matches BrainPal precedence)
+            val d1Decision = d1LockController.checkLock()
+            if (d1Decision is D1LockDecision.Locked) {
+                prepareForBlockingLaunch(appPkg)
+                d1LockOverlayLauncher.launch(
+                    context = this,
+                    sourceAppId = appPkg,
+                    scheduleLabel = d1Decision.schedule.label,
+                    endMinuteOfDay = d1Decision.schedule.endMinuteOfDay,
+                    scheduleId = d1Decision.schedule.id
+                )
+                return@withLock null
+            }
+
+            val enforcement = blockEngine.checkAndEnforce()
+            if (enforcement.decision != null) {
+                prepareForBlockingLaunch(appPkg)
+                blockOverlayLauncher.launch(this, appPkg, enforcement.decision)
+            }
+            enforcement
+        }
 
     /**
      * Ported from Regain Focus (FocusAccessibilityService):
@@ -463,6 +481,7 @@ class ReelsAccessibilityService : AccessibilityService() {
                         mediaPausedByGesture = false
                         mediaSilencer.silenceAndHoldFocus(this@ReelsAccessibilityService)
                         performGlobalAction(GLOBAL_ACTION_HOME)
+                        mediaSilencer.releaseFocusDelayed(this@ReelsAccessibilityService.applicationContext)
                         request.completion?.complete(true)
                     }
                     AccessibilityAction.PAUSE_MEDIA -> {

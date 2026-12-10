@@ -35,7 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.evertrail.doomscroll.counter.AccessibilityAction
+import com.evertrail.doomscroll.blocking.TargetExitHelper
 import com.evertrail.doomscroll.counter.AccessibilityActionBus
 import com.evertrail.doomscroll.ui.components.DoomMascotHero
 import com.evertrail.doomscroll.ui.components.MascotMood
@@ -137,7 +137,11 @@ class ReelRecallOverlayActivity : ComponentActivity() {
 
                             Button(
                                 onClick = {
-                                    accessibilityActionBus.emit(AccessibilityAction.PERFORM_BACK)
+                                    TargetExitHelper.exitToHome(
+                                        context = this@ReelRecallOverlayActivity,
+                                        accessibilityActionBus = accessibilityActionBus,
+                                        fromForegroundActivity = true
+                                    )
                                     finish()
                                 },
                                 modifier = Modifier.fillMaxWidth().height(52.dp),

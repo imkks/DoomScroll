@@ -61,6 +61,18 @@ class D1LockAlarmScheduler @Inject constructor(
             for (schedule in schedules) {
                 if (!schedule.isEnabled) continue
 
+                if (schedule.startMinuteOfDay == schedule.endMinuteOfDay) {
+                    val todayActive = (schedule.daysOfWeekMask and dayBit) != 0
+                    val prevActive = (schedule.daysOfWeekMask and prevDayBit) != 0
+                    if (todayActive != prevActive) {
+                        val midnightMs = day.atStartOfDay(zoneId).toInstant().toEpochMilli()
+                        if (midnightMs > nowMs && (earliest == null || midnightMs < earliest)) {
+                            earliest = midnightMs
+                        }
+                    }
+                    continue
+                }
+
                 if ((schedule.daysOfWeekMask and dayBit) != 0) {
                     val startMs = day.atStartOfDay(zoneId)
                         .plusMinutes(schedule.startMinuteOfDay.toLong())

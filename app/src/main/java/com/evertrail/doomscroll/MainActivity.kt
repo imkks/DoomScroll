@@ -87,6 +87,7 @@ private fun DoomScrollApp(
     val blockingConfig by viewModel.blockingConfig.collectAsStateWithLifecycle()
     val blockUiState by viewModel.blockUiState.collectAsStateWithLifecycle()
     val accessibilityConnected by viewModel.accessibilityConnected.collectAsStateWithLifecycle()
+    val fallbackRunning by viewModel.fallbackRunning.collectAsStateWithLifecycle()
     val bubbleEnabled by viewModel.bubbleEnabled.collectAsStateWithLifecycle()
     val nfcTagPreferred by viewModel.nfcTagPreferred.collectAsStateWithLifecycle()
     val lockSchedules by viewModel.lockSchedules.collectAsStateWithLifecycle()
@@ -102,6 +103,7 @@ private fun DoomScrollApp(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshCurrentDate()
                 viewModel.refreshPermissions()
                 viewModel.fallbackTierController.syncTierState(context)
             }
@@ -169,6 +171,7 @@ private fun DoomScrollApp(
                     todayGuess = todayGuess,
                     permissions = permissions,
                     accessibilityConnected = accessibilityConnected,
+                    fallbackRunning = fallbackRunning,
                     onOpenSettings = { showSettings = true },
                     onLockAllNow = { viewModel.activateHardBlock(30L) },
                     onClearHardBlock = viewModel::clearHardBlock,
@@ -235,11 +238,7 @@ private fun DoomScrollApp(
                     context.startActivity(viewModel.permissionChecker.overlaySettingsIntent())
                 },
                 onGrantUsageStats = { showUsageAccessDisclosure = true },
-                onGrantNotifications = {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        runtimePermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                },
+                onGrantNotifications = requestNotificationsPermission,
                 onGrantBattery = {
                     context.startActivity(viewModel.permissionChecker.batteryOptimizationIntent())
                 },

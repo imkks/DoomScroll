@@ -3,6 +3,7 @@ package com.evertrail.doomscroll.core.receiver
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.evertrail.doomscroll.core.data.repository.ReelsRepository
 import com.evertrail.doomscroll.widget.WidgetUpdater
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
@@ -11,10 +12,13 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * Refreshes widgets when the local calendar day, time, or timezone changes.
+ * Refreshes UI date streams and widgets when the local calendar day, time, or timezone changes.
  */
 @AndroidEntryPoint
 class DateChangedReceiver : BroadcastReceiver() {
+
+    @Inject
+    lateinit var reelsRepository: ReelsRepository
 
     @Inject
     lateinit var widgetUpdater: WidgetUpdater
@@ -28,6 +32,7 @@ class DateChangedReceiver : BroadcastReceiver() {
             return
         }
 
+        reelsRepository.refreshCurrentDate()
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {

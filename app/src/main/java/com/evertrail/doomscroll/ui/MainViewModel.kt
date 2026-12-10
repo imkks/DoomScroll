@@ -18,6 +18,7 @@ import com.evertrail.doomscroll.core.data.repository.ReelsRepository
 import com.evertrail.doomscroll.core.permission.PermissionChecker
 import com.evertrail.doomscroll.core.permission.PermissionSnapshot
 import com.evertrail.doomscroll.counter.ReelsAccessibilityService
+import com.evertrail.doomscroll.counter.fallback.FallbackReelsCounterService
 import com.evertrail.doomscroll.counter.fallback.FallbackTierController
 import com.evertrail.doomscroll.engagement.SealedGuessManager
 import com.evertrail.doomscroll.engagement.StatsCalculator
@@ -74,6 +75,8 @@ class MainViewModel @Inject constructor(
 
     val accessibilityConnected: StateFlow<Boolean> = ReelsAccessibilityService.isConnected
 
+    val fallbackRunning: StateFlow<Boolean> = FallbackReelsCounterService.isRunning
+
     val detectorRules: StateFlow<DetectorRules> = detectorRulesStore.rules
 
     private val _remoteRulesUrl = MutableStateFlow(appPreferences.remoteRulesUrl)
@@ -108,10 +111,10 @@ class MainViewModel @Inject constructor(
     private val _onboardingCompleted = MutableStateFlow(appPreferences.hasCompletedOnboarding)
     val onboardingCompleted: StateFlow<Boolean> = _onboardingCompleted.asStateFlow()
 
-    val todayCount: StateFlow<Int> = reelsRepository.observeTotalCountForDate()
+    val todayCount: StateFlow<Int> = reelsRepository.observeTodayTotalCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
-    val todaySplits: StateFlow<List<DailyReelsAppSplitEntity>> = reelsRepository.observeDailySplits()
+    val todaySplits: StateFlow<List<DailyReelsAppSplitEntity>> = reelsRepository.observeTodayDailySplits()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val todayWatchMinutes: StateFlow<Int> = todaySplits
@@ -123,16 +126,18 @@ class MainViewModel @Inject constructor(
 
     val blockUiState: StateFlow<BlockUiState> = combine(
         blockingRepository.observeConfig(),
-        reelsRepository.observeTotalCountForDate()
-    ) { _, _ ->
+        todayCount,
+        reelsRepository.currentDate
+    ) { _, _, _ ->
         blockEngine.currentUiState()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BlockUiState())
 
     val weeklyStats: StateFlow<WeeklyStats?> = combine(
-        reelsRepository.observeTotalCountForDate(),
+        todayCount,
         blockingRepository.observeConfig(),
-        _dailyGoal
-    ) { _, _, _ ->
+        _dailyGoal,
+        reelsRepository.currentDate
+    ) { _, _, _, _ ->
         statsCalculator.computeWeeklyStats()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -140,7 +145,7 @@ class MainViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val currentRoastPick: StateFlow<RoastMemePick> = combine(
-        reelsRepository.observeTotalCountForDate(),
+        todayCount,
         memeLanguageVoter.state,
         roastMemeCatalogStore.catalog,
         _roastRefreshTick
@@ -165,6 +170,10 @@ class MainViewModel @Inject constructor(
 
     fun refreshPermissions() {
         _permissions.value = permissionChecker.snapshot()
+    }
+
+    fun refreshCurrentDate() {
+        reelsRepository.refreshCurrentDate()
     }
 
     fun completeOnboarding(dailyGoal: Int, sessionLimit: Int) {

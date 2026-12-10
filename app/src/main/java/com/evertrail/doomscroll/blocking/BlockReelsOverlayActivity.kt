@@ -102,6 +102,7 @@ class BlockReelsOverlayActivity : ComponentActivity() {
     private val decisionState = mutableStateOf(BlockDecision.SHOW_REELS_EXHAUSTED)
     private val nfcHardwareState = mutableStateOf(NfcHardwareState.NO_HARDWARE)
     private val showUnlockGateState = mutableStateOf(false)
+    private var allowImmediateReleaseOnStop = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -172,15 +173,18 @@ class BlockReelsOverlayActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        isOverlayVisible = true
-        lastLaunchAttemptElapsedMs = 0L
+        launchState.isVisible = true
+        allowImmediateReleaseOnStop = false
         mediaSilencer.silenceAndHoldFocus(this)
     }
 
     override fun onStop() {
         super.onStop()
-        isOverlayVisible = false
-        mediaSilencer.releaseFocus(this)
+        launchState.isVisible = false
+        if (!allowImmediateReleaseOnStop) {
+            markLaunchAttempt()
+            mediaSilencer.releaseFocusDelayed(applicationContext)
+        }
     }
 
     private fun applyIntent(intent: Intent?) {
@@ -192,6 +196,8 @@ class BlockReelsOverlayActivity : ComponentActivity() {
     }
 
     private fun grantTemporaryPause() {
+        allowImmediateReleaseOnStop = true
+        launchState.clearAttempt()
         showUnlockGateState.value = false
         mediaSilencer.releaseFocus(this)
         lifecycleScope.launch {
@@ -202,40 +208,33 @@ class BlockReelsOverlayActivity : ComponentActivity() {
     }
 
     private fun leaveTargetApp() {
-        mediaSilencer.silenceAndHoldFocus(this)
-        val src = sourceAppIdState.value
-        if (src in TargetApps.YOUTUBE_PACKAGES || src in TargetApps.BROWSER_PACKAGES) {
-            accessibilityActionBus.emit(AccessibilityAction.EXIT_TO_HOME)
-        } else {
-            accessibilityActionBus.emit(AccessibilityAction.PERFORM_BACK)
-        }
+        markLaunchAttempt()
+        TargetExitHelper.exitToHome(
+            context = this,
+            accessibilityActionBus = accessibilityActionBus,
+            mediaSilencer = mediaSilencer,
+            fromForegroundActivity = true
+        )
         finish()
     }
 
     companion object {
         const val EXTRA_SOURCE_APP_ID = "source_app_id"
         const val EXTRA_DECISION = "block_decision"
-        private const val LAUNCH_DEBOUNCE_MS = BlockingDefaults.OVERLAY_LAUNCH_DEBOUNCE_MS
         private const val TEMP_PAUSE_DURATION_MS = BlockingDefaults.BLOCK_TEMP_PAUSE_MS
 
-        @Volatile
-        var isOverlayVisible: Boolean = false
-            private set
+        private val launchState = OverlayLaunchState()
 
-        @Volatile
-        private var lastLaunchAttemptElapsedMs: Long = 0L
+        val isOverlayVisible: Boolean
+            get() = launchState.isVisible
 
         fun markLaunchAttempt() {
-            lastLaunchAttemptElapsedMs = SystemClock.elapsedRealtime()
+            launchState.markAttempt()
         }
 
         fun isOverlayActiveOrRecentlyLaunched(
             nowElapsedMs: Long = SystemClock.elapsedRealtime()
-        ): Boolean {
-            if (isOverlayVisible) return true
-            val last = lastLaunchAttemptElapsedMs
-            return last > 0L && (nowElapsedMs - last) < LAUNCH_DEBOUNCE_MS
-        }
+        ): Boolean = launchState.isActiveOrRecentlyLaunched(nowElapsedMs)
     }
 }
 

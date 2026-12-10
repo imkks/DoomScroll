@@ -9,7 +9,12 @@ import com.evertrail.doomscroll.core.data.db.entity.DailyReelsAppSplitEntity
 import com.evertrail.doomscroll.core.data.db.entity.HourlyReelsSplitEntity
 import com.evertrail.doomscroll.core.data.db.entity.ReelsScrollEventEntity
 import com.evertrail.doomscroll.detector.TargetApps
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -23,6 +28,20 @@ class ReelsRepository @Inject constructor(
     private val dailySplitDao: DailySplitDao,
     private val hourlySplitDao: HourlySplitDao
 ) {
+    private val _currentDate = MutableStateFlow(todayDateString())
+    val currentDate: StateFlow<String> = _currentDate.asStateFlow()
+
+    /**
+     * Updates [currentDate] when the local calendar date changes (e.g., midnight rollover,
+     * manual clock/timezone change, or activity/service resume).
+     */
+    fun refreshCurrentDate(nowMs: Long = System.currentTimeMillis()) {
+        val latest = todayDateString(nowMs)
+        if (_currentDate.value != latest) {
+            _currentDate.value = latest
+        }
+    }
+
     /**
      * Inserts a counted reel event and atomically increments daily + hourly aggregates.
      * Returns the inserted event row ID for subsequent dwell-duration updates on reel exit.
@@ -32,6 +51,7 @@ class ReelsRepository @Inject constructor(
         eventTimestampMs: Long,
         initialDwellMs: Long
     ): Long {
+        refreshCurrentDate()
         val zoned = Instant.ofEpochMilli(eventTimestampMs).atZone(ZoneId.systemDefault())
         val statsDate = DATE_FORMATTER.format(zoned)
         val hour = zoned.hour
@@ -128,11 +148,23 @@ class ReelsRepository @Inject constructor(
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeTodayTotalCount(): Flow<Int> =
+        _currentDate.flatMapLatest { date ->
+            dailySplitDao.observeTotalCountForDate(date)
+        }
+
     fun observeTotalCountForDate(statsDate: String = todayDateString()): Flow<Int> =
         dailySplitDao.observeTotalCountForDate(statsDate)
 
     suspend fun getTotalCountForDate(statsDate: String = todayDateString()): Int =
         dailySplitDao.getTotalCountForDate(statsDate)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeTodayDailySplits(): Flow<List<DailyReelsAppSplitEntity>> =
+        _currentDate.flatMapLatest { date ->
+            dailySplitDao.observeForDate(date)
+        }
 
     fun observeDailySplits(statsDate: String = todayDateString()): Flow<List<DailyReelsAppSplitEntity>> =
         dailySplitDao.observeForDate(statsDate)

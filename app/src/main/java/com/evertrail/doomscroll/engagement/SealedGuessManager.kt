@@ -3,7 +3,9 @@ package com.evertrail.doomscroll.engagement
 import com.evertrail.doomscroll.core.data.db.dao.SealedGuessDao
 import com.evertrail.doomscroll.core.data.db.entity.SealedGuessEntity
 import com.evertrail.doomscroll.core.data.repository.ReelsRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flatMapLatest
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -23,8 +25,11 @@ class SealedGuessManager @Inject constructor(
     private val sealedGuessDao: SealedGuessDao,
     private val reelsRepository: ReelsRepository
 ) {
-    fun observeTodayGuess(nowMs: Long = System.currentTimeMillis()): Flow<SealedGuessEntity?> =
-        sealedGuessDao.observeForDate(ReelsRepository.todayDateString(nowMs))
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeTodayGuess(): Flow<SealedGuessEntity?> =
+        reelsRepository.currentDate.flatMapLatest { date ->
+            sealedGuessDao.observeForDate(date)
+        }
 
     suspend fun getTodayGuess(nowMs: Long = System.currentTimeMillis()): SealedGuessEntity? =
         sealedGuessDao.getForDate(ReelsRepository.todayDateString(nowMs))

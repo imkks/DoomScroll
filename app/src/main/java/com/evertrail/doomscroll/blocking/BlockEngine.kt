@@ -99,64 +99,62 @@ class BlockEngine @Inject constructor(
     }
 
     /**
-     * Evaluates live state against Room, transitions REELS_LIMIT_REACHED -> REELS_EXHAUSTED
+     * Evaluates live state against Room, atomically transitions REELS_LIMIT_REACHED -> REELS_EXHAUSTED
      * by persisting blockStartTimestamp, and determines whether an overlay or warning should fire.
      */
-    suspend fun checkAndEnforce(nowMs: Long = System.currentTimeMillis()): EnforcementResult {
-        val config = blockingRepository.getConfig()
-        val todayCount = reelsRepository.getTotalCountForDate(ReelsRepository.todayDateString(nowMs))
-        val windowStart = computeEffectiveWindowStart(config, nowMs)
-        val reelsInWindow = reelsEventDao.countBetween(windowStart, nowMs)
+    suspend fun checkAndEnforce(nowMs: Long = System.currentTimeMillis()): EnforcementResult =
+        blockingRepository.updateConfigWithResult { config ->
+            val todayCount = reelsRepository.getTotalCountForDate(ReelsRepository.todayDateString(nowMs))
+            val windowStart = computeEffectiveWindowStart(config, nowMs)
+            val reelsInWindow = reelsEventDao.countBetween(windowStart, nowMs)
 
-        val evaluated = evaluate(config, todayCount, reelsInWindow, nowMs)
+            val evaluated = evaluate(config, todayCount, reelsInWindow, nowMs)
 
-        return when (evaluated.status) {
-            BlockStatus.BLOCK_ACTIVE -> EnforcementResult(
-                uiState = evaluated,
-                decision = BlockDecision.SHOW_BLOCK_ACTIVE
-            )
-            BlockStatus.REELS_EXHAUSTED -> EnforcementResult(
-                uiState = evaluated,
-                decision = BlockDecision.SHOW_REELS_EXHAUSTED
-            )
-            BlockStatus.REELS_LIMIT_REACHED -> {
-                // Persist cooldown start timestamp so REELS_EXHAUSTED persists across restarts
-                blockingRepository.saveConfig(
-                    config.copy(
+            when (evaluated.status) {
+                BlockStatus.BLOCK_ACTIVE -> null to EnforcementResult(
+                    uiState = evaluated,
+                    decision = BlockDecision.SHOW_BLOCK_ACTIVE
+                )
+                BlockStatus.REELS_EXHAUSTED -> null to EnforcementResult(
+                    uiState = evaluated,
+                    decision = BlockDecision.SHOW_REELS_EXHAUSTED
+                )
+                BlockStatus.REELS_LIMIT_REACHED -> {
+                    // Persist cooldown start timestamp so REELS_EXHAUSTED persists across restarts
+                    val updated = config.copy(
                         blockStartTimestamp = nowMs,
                         blockStartReelCount = todayCount
                     )
-                )
-                val exhaustedState = evaluated.copy(
-                    status = BlockStatus.REELS_EXHAUSTED,
-                    remainingReels = 0,
-                    cooldownExpiryTime = nowMs + config.cooldownTimeInMillis
-                )
-                EnforcementResult(
-                    uiState = exhaustedState,
-                    decision = BlockDecision.SHOW_REELS_EXHAUSTED
-                )
-            }
-            BlockStatus.REELS_ALLOWED -> {
-                val cycleAnchor = computeCycleAnchor(config, nowMs)
-                val warn = evaluated.reelsAllowedCount > BlockingDefaults.FIVE_REELS_WARNING_THRESHOLD &&
-                    evaluated.remainingReels == BlockingDefaults.FIVE_REELS_WARNING_THRESHOLD &&
-                    lastWarnedCycleAnchorMs != cycleAnchor
-                if (warn) {
-                    lastWarnedCycleAnchorMs = cycleAnchor
+                    val exhaustedState = evaluated.copy(
+                        status = BlockStatus.REELS_EXHAUSTED,
+                        remainingReels = 0,
+                        cooldownExpiryTime = nowMs + config.cooldownTimeInMillis
+                    )
+                    updated to EnforcementResult(
+                        uiState = exhaustedState,
+                        decision = BlockDecision.SHOW_REELS_EXHAUSTED
+                    )
                 }
-                EnforcementResult(
+                BlockStatus.REELS_ALLOWED -> {
+                    val cycleAnchor = computeCycleAnchor(config, nowMs)
+                    val warn = evaluated.reelsAllowedCount > BlockingDefaults.FIVE_REELS_WARNING_THRESHOLD &&
+                        evaluated.remainingReels == BlockingDefaults.FIVE_REELS_WARNING_THRESHOLD &&
+                        lastWarnedCycleAnchorMs != cycleAnchor
+                    if (warn) {
+                        lastWarnedCycleAnchorMs = cycleAnchor
+                    }
+                    null to EnforcementResult(
+                        uiState = evaluated,
+                        decision = null,
+                        shouldWarnFiveReelsLeft = warn
+                    )
+                }
+                BlockStatus.NOT_SETUP, BlockStatus.PAUSED -> null to EnforcementResult(
                     uiState = evaluated,
-                    decision = null,
-                    shouldWarnFiveReelsLeft = warn
+                    decision = null
                 )
             }
-            BlockStatus.NOT_SETUP, BlockStatus.PAUSED -> EnforcementResult(
-                uiState = evaluated,
-                decision = null
-            )
         }
-    }
 
     suspend fun currentUiState(nowMs: Long = System.currentTimeMillis()): BlockUiState {
         val config = blockingRepository.getConfig()
@@ -167,12 +165,10 @@ class BlockEngine @Inject constructor(
     }
 
     suspend fun pauseBlocking(durationMs: Long, nowMs: Long = System.currentTimeMillis()) {
+        // Keep blockStartTimestamp/blockStartReelCount intact so any remaining quota cooldown
+        // resumes after the 5-minute pause expires rather than resetting to a fresh full quota.
         blockingRepository.updateConfig {
-            it.copy(
-                blockPauseExpiryTime = nowMs + durationMs,
-                blockStartTimestamp = null,
-                blockStartReelCount = null
-            )
+            it.copy(blockPauseExpiryTime = nowMs + durationMs)
         }
     }
 

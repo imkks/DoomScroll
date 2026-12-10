@@ -277,9 +277,12 @@ class BrowserReelsDetector(
             "view comments", "add a comment", "original audio", "original sound"
         )
 
-        private val TIKTOK_NON_FEED_PREFIXES = listOf(
-            "/login", "/signup", "/settings", "/privacy", "/legal", "/about", "/feedback"
-        )
+        private fun isTikTokVideoFeedPath(path: String): Boolean {
+            if (path == "/" || path == "/foryou" || path.startsWith("/foryou/")) return true
+            if (path.startsWith("/t/")) return true
+            // Match direct video URLs (/@handle/video/123) while excluding profile grids (/@handle)
+            return path.startsWith("/@") && path.contains("/video/")
+        }
 
         fun looksLikeShortFormDomain(raw: String): Boolean {
             val lower = raw.lowercase(Locale.ROOT)
@@ -316,7 +319,7 @@ class BrowserReelsDetector(
                 (host == "youtube.com" || host == "youtu.be") && (path == "/shorts" || path.startsWith("/shorts/")) ->
                     WebReelMatch(TargetApps.YOUTUBE, "web_yt", path)
 
-                host == "tiktok.com" && TIKTOK_NON_FEED_PREFIXES.none { path.startsWith(it) } ->
+                host == "tiktok.com" && isTikTokVideoFeedPath(path) ->
                     WebReelMatch(TargetApps.TIKTOK_MUSICAL, "web_tt", path)
 
                 host == "facebook.com" && (path == "/reel" || path.startsWith("/reel/") || path == "/reels" || path.startsWith("/reels/")) ->
